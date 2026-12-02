@@ -1,17 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/time_utils.dart';
 import '../../core/widgets/custom_button.dart';
-import '../../models/activity_item.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/coaching_provider.dart';
 import '../shared/coaching_room_details_screen.dart';
-import '../shared/activity_history_screen.dart';
+import '../shared/drill_library_screen.dart';
 import '../shared/invitations_screen.dart';
 import '../rooms/create_room_screen.dart';
+import '../coach/record_session_screen.dart';
+import '../schedule/schedule_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  String _initials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'PT';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,10 +33,84 @@ class HomeScreen extends StatelessWidget {
     final coaching = context.watch<CoachingProvider>();
     final user = auth.currentUser;
     final activeRoom = coaching.activeRoom;
-    final activities = coaching.recentActivities;
-    final pendingCount = coaching.pendingInvitationsCount;
+    final pendingCount = coaching.totalPendingInboxCount;
+    final isCoach = auth.isCoach;
 
-    final displayName = user?.fullName.split(' ').first ?? 'Juan';
+    final displayName = user?.fullName.split(' ').first ?? (isCoach ? 'Mark' : 'Juan');
+    final upcomingSession = coaching.upcomingSession;
+    final now = DateTime.now();
+    final upcomingOpenPlays = coaching.myOpenPlaySessions
+        .where((s) => s.dateTime.isAfter(now.subtract(const Duration(hours: 2))))
+        .toList()
+      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    final nextOpenPlay = upcomingOpenPlays.isNotEmpty ? upcomingOpenPlays.first : null;
+
+    final String heroBadge = isCoach ? 'COACHING ROSTER' : 'KEEP IMPROVING';
+    final String heroSubtitle;
+    final String heroButtonText;
+    final VoidCallback onHeroButtonTap;
+
+    if (isCoach) {
+      final coachNextLine = upcomingSession != null
+          ? 'Next: ${activeRoom?.playerName ?? "Student"} (${DateFormat('MMM d').format(upcomingSession.canonicalStartDateTime)}, ${upcomingSession.formattedStartTime})'
+          : (activeRoom != null ? 'Next: ${activeRoom.playerName}' : 'Ready for next session');
+      heroSubtitle = 'Active Players: ${coaching.activeRooms.length}\n$coachNextLine';
+      heroButtonText = activeRoom != null ? '+ Record Session' : '+ Create Program';
+      onHeroButtonTap = () {
+        if (activeRoom != null) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => RecordSessionScreen(
+                roomId: activeRoom.id,
+                playerId: activeRoom.playerId,
+              ),
+            ),
+          );
+        } else {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
+          );
+        }
+      };
+    } else if (upcomingSession != null) {
+      heroSubtitle =
+          '${TimeUtils.formatRelativeDayLabel(upcomingSession.canonicalStartDateTime)}, ${DateFormat('MMM d').format(upcomingSession.canonicalStartDateTime)}\nat ${upcomingSession.formattedTimeRange}';
+      heroButtonText = 'View Session';
+      onHeroButtonTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => CoachingRoomDetailsScreen(roomId: upcomingSession.roomId),
+          ),
+        );
+      };
+    } else if (nextOpenPlay != null) {
+      heroSubtitle =
+          'Open Play: ${DateFormat('EEE, MMM d').format(nextOpenPlay.dateTime)}\n${nextOpenPlay.courtName}';
+      heroButtonText = 'View Schedule';
+      onHeroButtonTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ScheduleScreen()),
+        );
+      };
+    } else if (activeRoom != null) {
+      heroSubtitle = '${activeRoom.programName}\n${activeRoom.totalSessions} sessions logged';
+      heroButtonText = 'View Program';
+      onHeroButtonTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => CoachingRoomDetailsScreen(roomId: activeRoom.id),
+          ),
+        );
+      };
+    } else {
+      heroSubtitle = 'Track drills & matches\nat your own pace';
+      heroButtonText = 'Practice Solo Drill';
+      onHeroButtonTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const DrillLibraryScreen()),
+        );
+      };
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -35,62 +123,78 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Top Greeting & Notification Header (Mockup Screen)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF0F1D17),
-                              border: Border.all(color: AppColors.primaryGreen, width: 2),
-                            ),
-                            child: Center(
-                              child: Text(
-                                user != null && user.fullName.isNotEmpty
-                                    ? user.fullName.split(' ').map((e) => e[0]).take(2).join()
-                                    : 'JD',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+            child: RefreshIndicator(
+              color: AppColors.primaryGreen,
+              backgroundColor: AppColors.surface,
+              onRefresh: () => coaching.refreshData(),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. Top Greeting & Notification Header (Mockup Screen)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
                             children: [
-                              Text(
-                                'Good morning, $displayName!',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
-                                  fontWeight: FontWeight.w500,
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(0xFF0F1D17),
+                                  border: Border.all(color: AppColors.primaryGreen, width: 2),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    _initials(user?.fullName ?? (isCoach ? 'CM' : 'PL')),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              Text(
-                                user?.fullName ?? 'Juan Dela Cruz',
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isCoach
+                                          ? (user != null && user.fullName.startsWith('Coach ')
+                                              ? 'Good morning, ${user.fullName}!'
+                                              : 'Good morning, Coach ${user?.fullName.split(' ').first ?? 'Mark'}!')
+                                          : 'Good morning, $displayName!',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    Text(
+                                      user?.fullName ?? (isCoach ? 'Coach Mark' : 'Juan Dela Cruz'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 12),
                       Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -112,33 +216,36 @@ class HomeScreen extends StatelessWidget {
                               },
                             ),
                           ),
-                          Positioned(
-                            right: -4,
-                            top: -4,
-                            child: Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: const BoxDecoration(
-                                color: AppColors.primaryGreen,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Text(
-                                '${pendingCount > 0 ? pendingCount : 3}',
-                                style: const TextStyle(
-                                  color: AppColors.deepNavy,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w900,
+                          if (pendingCount > 0)
+                            Positioned(
+                              right: -4,
+                              top: -4,
+                              child: Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: const BoxDecoration(
+                                  color: AppColors.primaryGreen,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  '$pendingCount',
+                                  style: const TextStyle(
+                                    color: AppColors.deepNavy,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Ready for today\'s pickleball training?',
-                    style: TextStyle(
+                  Text(
+                    isCoach
+                        ? 'Ready to coach today\'s pickleball sessions?'
+                        : 'Ready for today\'s pickleball training?',
+                    style: const TextStyle(
                       fontSize: 14,
                       color: AppColors.textSecondary,
                       fontWeight: FontWeight.w500,
@@ -146,7 +253,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 18),
 
-                  // 2. "KEEP IMPROVING" Hero Banner (Mockup Screen)
+                  // 2. Hero Banner (Coach vs Player)
                   Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
@@ -182,9 +289,9 @@ class HomeScreen extends StatelessWidget {
                                   color: AppColors.deepNavy,
                                   borderRadius: BorderRadius.circular(20),
                                 ),
-                                child: const Text(
-                                  'KEEP IMPROVING',
-                                  style: TextStyle(
+                                child: Text(
+                                  heroBadge,
+                                  style: const TextStyle(
                                     color: AppColors.primaryGreen,
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w900,
@@ -193,9 +300,9 @@ class HomeScreen extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              const Text(
-                                'Next session: tomorrow\nat 5:00 PM',
-                                style: TextStyle(
+                              Text(
+                                heroSubtitle,
+                                style: const TextStyle(
                                   color: AppColors.deepNavy,
                                   fontSize: 21,
                                   fontWeight: FontWeight.w800,
@@ -204,34 +311,33 @@ class HomeScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 16),
                               GestureDetector(
-                                onTap: () {
-                                  if (activeRoom != null) {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => CoachingRoomDetailsScreen(roomId: activeRoom.id),
-                                      ),
-                                    );
-                                  }
-                                },
+                                onTap: onHeroButtonTap,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                                   decoration: BoxDecoration(
                                     color: AppColors.deepNavy,
                                     borderRadius: BorderRadius.circular(24),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.25),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        'View session',
-                                        style: TextStyle(
+                                        heroButtonText,
+                                        style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w800,
                                         ),
                                       ),
-                                      SizedBox(width: 8),
-                                      Icon(
+                                      const SizedBox(width: 8),
+                                      const Icon(
                                         Icons.arrow_forward_rounded,
                                         size: 16,
                                         color: AppColors.primaryGreen,
@@ -248,18 +354,23 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 24),
 
-                  // 3. My Coaching Rooms Section (Mockup Screen)
+                  // 3. Programs Section (Coach: Active Coaching Roster, Player: My Programs)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'My Coaching Rooms',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                      Expanded(
+                        child: Text(
+                          isCoach ? 'Active Coaching Roster' : 'My Programs',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       GestureDetector(
                         onTap: () {
                           Navigator.of(context).push(
@@ -273,9 +384,9 @@ class HomeScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: AppColors.primaryGreen, width: 1.2),
                           ),
-                          child: const Text(
-                            '+ Invite / New',
-                            style: TextStyle(
+                          child: Text(
+                            isCoach ? '+ New Student' : '+ Invite / New',
+                            style: const TextStyle(
                               color: AppColors.primaryGreen,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -288,168 +399,198 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 12),
 
                   if (activeRoom != null)
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                activeRoom.programName,
-                                style: const TextStyle(
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF0D2319),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: const Color(0xFF143825)),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.circle, size: 7, color: AppColors.primaryGreen),
-                                    SizedBox(width: 5),
-                                    Text(
-                                      'Active',
-                                      style: TextStyle(
-                                        color: AppColors.primaryGreen,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              // Overlapping Avatars (CM & JD)
-                              SizedBox(
-                                width: 56,
-                                height: 34,
-                                child: Stack(
-                                  children: [
-                                    Positioned(
-                                      left: 0,
-                                      child: Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF1E3A8A),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: AppColors.surface, width: 2),
-                                        ),
-                                        child: const Center(
-                                          child: Text(
-                                            'CM',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      left: 22,
-                                      child: Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF3F6212),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: AppColors.surface, width: 2),
-                                        ),
-                                        child: const Center(
-                                          child: Text(
-                                            'JD',
-                                            style: TextStyle(
-                                              color: AppColors.primaryGreen,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${activeRoom.coachName.split(' ').first} & ${activeRoom.playerName.split(' ').first}',
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFFCBD5E1),
-                                ),
-                              ),
-                              const Spacer(),
-                              GestureDetector(
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => CoachingRoomDetailsScreen(roomId: activeRoom.id),
-                                    ),
-                                  );
-                                },
-                                child: const Text(
-                                  'View Room >',
-                                  style: TextStyle(
-                                    color: AppColors.primaryGreen,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 24, color: AppColors.border),
-                          Text(
-                            '${activeRoom.totalSessions > 0 ? activeRoom.totalSessions : 8} Sessions Recorded',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.textSecondary,
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => CoachingRoomDetailsScreen(roomId: activeRoom.id),
                             ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.border),
                           ),
-                        ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      activeRoom.programName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0D2319),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: const Color(0xFF143825)),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.circle, size: 7, color: AppColors.primaryGreen),
+                                        SizedBox(width: 5),
+                                        Text(
+                                          'Active',
+                                          style: TextStyle(
+                                            color: AppColors.primaryGreen,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  // Overlapping Avatars
+                                  SizedBox(
+                                    width: 56,
+                                    height: 34,
+                                    child: Stack(
+                                      children: [
+                                        Positioned(
+                                          left: 0,
+                                          child: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF1E3A8A),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: AppColors.surface, width: 2),
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                _initials(activeRoom.coachName),
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          left: 22,
+                                          child: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF3F6212),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: AppColors.surface, width: 2),
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                _initials(activeRoom.playerName),
+                                                style: const TextStyle(
+                                                  color: AppColors.primaryGreen,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '${activeRoom.coachName.split(' ').first} & ${activeRoom.playerName.split(' ').first}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFCBD5E1),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'View',
+                                        style: TextStyle(
+                                          color: AppColors.primaryGreen,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: AppColors.primaryGreen,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 24, color: AppColors.border),
+                              Text(
+                                '${activeRoom.totalSessions} Sessions Recorded',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     )
                   else
                     Card(
+                      color: AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: const BorderSide(color: AppColors.border),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'No Active Coaching Room',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+                            Text(
+                              isCoach ? 'No Active Coaching Roster' : 'No Active Program',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
-                              'Invite a player or coach to create your private room for structured development.',
-                              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                            Text(
+                              isCoach
+                                  ? 'Invite a student to start a structured training program and track evaluations.'
+                                  : 'Connect with a coach or create a program to track your skills and evaluations.',
+                              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 14),
                             CustomButton(
-                              text: 'Create Room / Invite',
-                              height: 40,
+                              text: isCoach ? '+ Invite Student' : '+ Create Program / Invite',
+                              height: 42,
                               onPressed: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
@@ -460,212 +601,11 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ),
-                  const SizedBox(height: 24),
-
-                  // 4. Upcoming Session Section (Mockup Screen)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Upcoming Session',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: const Text(
-                          'Court Session',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.calendar_today_rounded,
-                              size: 18,
-                              color: AppColors.primaryGreen,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              activeRoom != null ? 'Tomorrow, 5:00 PM' : 'Schedule a Session',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            _focusTag('Third-Shot Drop'),
-                            _focusTag('Dinking'),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // 5. Recent Activities Section (Mockup Screen)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Recent Activities',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => const ActivityHistoryScreen()),
-                          );
-                        },
-                        child: const Text(
-                          'View All >',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primaryGreen,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  if (activities.isEmpty)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'No recorded activities yet.',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
-                      ),
-                    )
-                  else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: activities.take(4).length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final act = activities[index];
-                        return _buildActivityTile(act);
-                      },
-                    ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 90),
                 ],
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _focusTag(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D2319),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF174328)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.check_rounded, size: 14, color: AppColors.primaryGreen),
-          const SizedBox(width: 6),
-          Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryGreen,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActivityTile(ActivityItem item) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF10261A),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.sports_tennis_rounded,
-              size: 16,
-              color: AppColors.primaryGreen,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.type.label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  item.description,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
           ),
         ],
       ),

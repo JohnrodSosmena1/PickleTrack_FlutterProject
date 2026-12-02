@@ -95,8 +95,16 @@ class ActivityHistoryScreen extends StatelessWidget {
         return Icons.military_tech_outlined;
       case ActivityType.programCompleted:
         return Icons.verified_outlined;
+      case ActivityType.roomCreated:
+        return Icons.meeting_room_outlined;
       case ActivityType.drillResultsAdded:
         return Icons.playlist_add_check_rounded;
+      case ActivityType.soloDrillLogged:
+        return Icons.fitness_center_rounded;
+      case ActivityType.matchLogged:
+        return Icons.scoreboard_outlined;
+      case ActivityType.openPlayJoined:
+        return Icons.groups_rounded;
     }
   }
 
@@ -104,8 +112,11 @@ class ActivityHistoryScreen extends StatelessWidget {
     switch (type) {
       case ActivityType.sessionRecorded:
       case ActivityType.programCompleted:
+      case ActivityType.soloDrillLogged:
+      case ActivityType.matchLogged:
         return AppColors.activeGreenBg;
       case ActivityType.evaluationUpdated:
+      case ActivityType.openPlayJoined:
         return AppColors.completedBlueBg;
       case ActivityType.feedbackAdded:
         return AppColors.pendingAmberBg;
@@ -118,8 +129,11 @@ class ActivityHistoryScreen extends StatelessWidget {
     switch (type) {
       case ActivityType.sessionRecorded:
       case ActivityType.programCompleted:
+      case ActivityType.soloDrillLogged:
+      case ActivityType.matchLogged:
         return AppColors.activeGreen;
       case ActivityType.evaluationUpdated:
+      case ActivityType.openPlayJoined:
         return AppColors.completedBlue;
       case ActivityType.feedbackAdded:
         return AppColors.pendingAmber;

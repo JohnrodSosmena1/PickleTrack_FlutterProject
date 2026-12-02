@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/utils/map_parsers.dart';
 
 class Invitation {
   final String id;
@@ -40,19 +41,21 @@ class Invitation {
   Invitation copyWith({
     InvitationStatus? status,
     DateTime? respondedAt,
+    String? message,
+    String? playerId,
   }) {
     return Invitation(
       id: id,
       coachId: coachId,
       coachName: coachName,
       coachAvatarUrl: coachAvatarUrl,
-      playerId: playerId,
+      playerId: playerId ?? this.playerId,
       playerName: playerName,
       playerEmail: playerEmail,
       proposedProgramName: proposedProgramName,
       proposedDuration: proposedDuration,
       proposedStartDate: proposedStartDate,
-      message: message,
+      message: message ?? this.message,
       status: status ?? this.status,
       createdAt: createdAt,
       respondedAt: respondedAt ?? this.respondedAt,
@@ -62,44 +65,57 @@ class Invitation {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'coachId': coachId,
-      'coachName': coachName,
-      'coachAvatarUrl': coachAvatarUrl,
-      'playerId': playerId,
-      'playerName': playerName,
-      'playerEmail': playerEmail,
-      'proposedProgramName': proposedProgramName,
-      'proposedDuration': proposedDuration,
-      'proposedStartDate': proposedStartDate.toIso8601String(),
+      'coach_id': coachId,
+      'coach_name': coachName,
+      'coach_avatar_url': coachAvatarUrl,
+      'player_id': playerId,
+      'player_name': playerName,
+      'player_email': playerEmail,
+      'proposed_program_name': proposedProgramName,
+      'proposed_duration': proposedDuration,
+      'proposed_start_date': proposedStartDate.toIso8601String(),
       'message': message,
       'status': status.name,
-      'createdAt': createdAt.toIso8601String(),
-      'respondedAt': respondedAt?.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
+      'responded_at': respondedAt?.toIso8601String(),
     };
   }
 
   factory Invitation.fromMap(Map<String, dynamic> map, String docId) {
     return Invitation(
-      id: docId,
-      coachId: map['coachId'] ?? '',
-      coachName: map['coachName'] ?? 'Coach',
-      coachAvatarUrl: map['coachAvatarUrl'],
-      playerId: map['playerId'] ?? '',
-      playerName: map['playerName'] ?? 'Player',
-      playerEmail: map['playerEmail'] ?? '',
-      proposedProgramName: map['proposedProgramName'] ?? 'Pickleball Training',
-      proposedDuration: map['proposedDuration'] ?? '3 Months',
-      proposedStartDate: map['proposedStartDate'] != null
-          ? DateTime.tryParse(map['proposedStartDate']) ?? DateTime.now()
-          : DateTime.now(),
-      message: map['message'],
-      status: InvitationStatus.fromString(map['status']),
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
-          : DateTime.now(),
-      respondedAt: map['respondedAt'] != null
-          ? DateTime.tryParse(map['respondedAt'])
-          : null,
+      id: docId.isNotEmpty ? docId : MapParsers.readString(map, ['id']),
+      coachId: MapParsers.readString(map, ['coach_id', 'coachId']),
+      coachName: MapParsers.readString(map, ['coach_name', 'coachName']),
+      coachAvatarUrl: MapParsers.readNullableString(
+        map,
+        ['coach_avatar_url', 'coachAvatarUrl'],
+      ),
+      playerId: MapParsers.readString(map, ['player_id', 'playerId']),
+      playerName: MapParsers.readString(map, ['player_name', 'playerName']),
+      playerEmail: MapParsers.readString(map, ['player_email', 'playerEmail']),
+      proposedProgramName: MapParsers.readString(
+        map,
+        ['proposed_program_name', 'proposedProgramName'],
+        fallback: 'Training Program',
+      ),
+      proposedDuration: MapParsers.readString(
+        map,
+        ['proposed_duration', 'proposedDuration'],
+        fallback: '3 Months',
+      ),
+      proposedStartDate: MapParsers.readDate(
+        map,
+        ['proposed_start_date', 'proposedStartDate'],
+      ),
+      message: MapParsers.readNullableString(map, ['message']),
+      status: InvitationStatus.fromString(
+        MapParsers.readNullableString(map, ['status']),
+      ),
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
+      respondedAt: MapParsers.readNullableDate(
+        map,
+        ['responded_at', 'respondedAt'],
+      ),
     );
   }
 }

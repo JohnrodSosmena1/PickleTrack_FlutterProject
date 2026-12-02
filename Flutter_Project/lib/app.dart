@@ -3,7 +3,8 @@ import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/constants/app_constants.dart';
 import 'services/auth_service.dart';
-import 'services/firestore_service.dart';
+import 'services/storage_service.dart';
+import 'services/supabase_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/coaching_provider.dart';
 import 'screens/auth/login_screen.dart';
@@ -11,25 +12,31 @@ import 'screens/main_navigation_screen.dart';
 
 class PickleTrackApp extends StatelessWidget {
   final AuthService authService;
-  final FirestoreService firestoreService;
+  final SupabaseService supabaseService;
+  final StorageService? storageService;
 
   const PickleTrackApp({
     super.key,
     required this.authService,
-    required this.firestoreService,
+    required this.supabaseService,
+    this.storageService,
   });
 
   @override
   Widget build(BuildContext context) {
+    final resolvedStorage =
+        storageService ?? StorageService(supabaseClient: supabaseService.client);
+
     return MultiProvider(
       providers: [
         Provider<AuthService>.value(value: authService),
-        Provider<FirestoreService>.value(value: firestoreService),
+        Provider<SupabaseService>.value(value: supabaseService),
+        Provider<StorageService>.value(value: resolvedStorage),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => AuthProvider(authService),
         ),
         ChangeNotifierProvider<CoachingProvider>(
-          create: (_) => CoachingProvider(firestoreService, authService),
+          create: (_) => CoachingProvider(supabaseService, authService),
         ),
       ],
       child: MaterialApp(

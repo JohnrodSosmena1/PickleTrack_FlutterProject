@@ -1,35 +1,44 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/config/supabase_config.dart';
 
+/// Handles media uploads to Supabase Storage (`avatars` bucket),
+/// falling back cleanly to the local picked path in offline/demo environments.
 class StorageService {
-  final FirebaseStorage? storage;
+  SupabaseClient? supabaseClient;
 
-  StorageService({this.storage});
+  StorageService({this.supabaseClient});
 
-  /// Uploads user profile picture and returns download URL
+  void setSupabaseClient(SupabaseClient client) {
+    supabaseClient = client;
+  }
+
+  /// Uploads a profile image for [userId] and returns its public URL,
+  /// or [file.path] locally if storage is unavailable or offline.
   Future<String?> uploadProfilePicture(String userId, XFile file) async {
-    try {
-      final s = storage;
-      if (s != null) {
-        final ref = s.ref().child('users').child(userId).child('profile.jpg');
-        final metadata = SettableMetadata(contentType: 'image/jpeg');
+    if (supabaseClient != null && SupabaseConfig.isConfigured) {
+      try {
+        final bytes = await file.readAsBytes();
+        final ext = file.name.contains('.')
+            ? file.name.split('.').last.toLowerCase()
+            : 'jpg';
+        final mimeType = ext == 'png' ? 'image/png' : 'image/jpeg';
+        final path =
+            'avatars/$userId/profile_${DateTime.now().millisecondsSinceEpoch}.$ext';
 
-        if (kIsWeb) {
-          final bytes = await file.readAsBytes();
-          final uploadTask = await ref.putData(bytes, metadata);
-          return await uploadTask.ref.getDownloadURL();
-        } else {
-          final uploadTask = await ref.putFile(File(file.path), metadata);
-          return await uploadTask.ref.getDownloadURL();
-        }
+        await supabaseClient!.storage.from('avatars').uploadBinary(
+              path,
+              bytes,
+              fileOptions: FileOptions(contentType: mimeType, upsert: true),
+            );
+
+        return supabaseClient!.storage.from('avatars').getPublicUrl(path);
+      } catch (e) {
+        debugPrint('Supabase Storage error: $e. Using local image path.');
       }
-    } catch (e) {
-      debugPrint('Firebase Storage error: $e. Falling back to local image path or avatar.');
     }
 
-    // Fallback: If Firebase Storage is not yet configured or offline, return path
     return file.path;
   }
 }

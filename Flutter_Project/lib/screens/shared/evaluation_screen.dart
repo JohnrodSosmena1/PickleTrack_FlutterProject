@@ -148,7 +148,7 @@ class _EvaluationScreenState extends State<EvaluationScreen> {
                             const Text(
                               ' / 10',
                               style: TextStyle(
-                                color: Colors.white60,
+                                color: Color(0xFFD6E0EC),
                                 fontSize: 18,
                                 fontWeight: FontWeight.w600,
                               ),

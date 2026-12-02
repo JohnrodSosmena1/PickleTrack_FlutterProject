@@ -26,6 +26,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  UserRole _selectedRole = UserRole.player;
   String? _profileImageUrl;
   bool _isUploadingImage = false;
 
@@ -39,20 +40,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _pickProfilePicture() async {
+    final storage = context.read<StorageService?>() ?? StorageService();
     final picker = ImagePicker();
     final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-    if (picked != null) {
-      setState(() => _isUploadingImage = true);
-      final storage = StorageService();
-      final url = await storage.uploadProfilePicture(
-        'temp_${DateTime.now().millisecondsSinceEpoch}',
-        picked,
-      );
-      setState(() {
-        _profileImageUrl = url;
-        _isUploadingImage = false;
-      });
-    }
+    if (picked == null || !mounted) return;
+    setState(() => _isUploadingImage = true);
+    final url = await storage.uploadProfilePicture(
+      'temp_${DateTime.now().millisecondsSinceEpoch}',
+      picked,
+    );
+    if (!mounted) return;
+    setState(() {
+      _profileImageUrl = url;
+      _isUploadingImage = false;
+    });
   }
 
   Future<void> _handleRegister() async {
@@ -63,7 +64,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       fullName: _nameController.text.trim(),
       email: _emailController.text.trim(),
       password: _passwordController.text,
-      role: UserRole.player,
+      role: _selectedRole,
       profilePictureUrl: _profileImageUrl,
     );
 
@@ -89,9 +90,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final authProvider = context.watch<AuthProvider>();
 
     return Scaffold(
+      backgroundColor: const Color(0xFF070E1A),
       appBar: AppBar(
+        backgroundColor: const Color(0xFF070E1A),
+        elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 20),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -108,9 +112,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: Text(
                     'Create Account',
                     style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
                       letterSpacing: -0.5,
                     ),
                   ),
@@ -122,13 +126,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     'Join PickleTrack and start your pickleball journey.',
                     style: TextStyle(
                       fontSize: 14,
-                      color: AppColors.textSecondary,
+                      color: Color(0xFFC8D4E6),
                     ),
                   ),
                 ),
+                const SizedBox(height: 22),
+
+                // Role Selection Header
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'SELECT YOUR ROLE',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primaryGreen,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Role Option 1: Player Card
+                _buildRoleCard(
+                  role: UserRole.player,
+                  title: 'Player',
+                  subtitle: 'I want to train, book coaches & courts, and track my skills',
+                  icon: Icons.sports_tennis_rounded,
+                ),
+                const SizedBox(height: 10),
+
+                // Role Option 2: Coach Card
+                _buildRoleCard(
+                  role: UserRole.coach,
+                  title: 'Coach',
+                  subtitle: 'I want to manage players, assign drills & evaluate skills',
+                  icon: Icons.assignment_ind_rounded,
+                ),
                 const SizedBox(height: 24),
 
-                // Profile Picture Avatar Picker (Mockup Screen 2)
+                // Profile Picture Avatar Picker
                 GestureDetector(
                   onTap: _pickProfilePicture,
                   child: Stack(
@@ -137,7 +174,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ProfileAvatar(
                         name: _nameController.text.isNotEmpty ? _nameController.text : 'Pickle Track',
                         imageUrl: _profileImageUrl,
-                        radius: 46,
+                        radius: 44,
                         showBorder: true,
                         borderColor: AppColors.primaryGreen,
                       ),
@@ -146,32 +183,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         decoration: BoxDecoration(
                           color: AppColors.primaryGreen,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: const Color(0xFF070E1A), width: 2),
                         ),
                         child: _isUploadingImage
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF070E1A)),
                               )
-                            : const Icon(Icons.camera_alt, size: 16, color: Colors.white),
+                            : const Icon(Icons.camera_alt, size: 15, color: Color(0xFF070E1A)),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 TextButton(
                   onPressed: _pickProfilePicture,
                   child: const Text(
                     'Add Profile Picture',
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primaryGreen,
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
                 // Full Name
                 CustomTextField(
@@ -215,7 +252,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   isPassword: true,
                   validator: (val) => Validators.confirmPassword(val, _passwordController.text),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
 
                 // Create Account Button
                 CustomButton(
@@ -233,7 +270,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const Text(
                       'Already have an account? ',
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: Color(0xFFC8D4E6),
                         fontSize: 14,
                       ),
                     ),
@@ -247,7 +284,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         'Log In',
                         style: TextStyle(
                           color: AppColors.primaryGreen,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           fontSize: 14,
                         ),
                       ),
@@ -258,6 +295,115 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoleCard({
+    required UserRole role,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+  }) {
+    final isSelected = _selectedRole == role;
+
+    return GestureDetector(
+      onTap: () => setState(() => _selectedRole = role),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF13283E) : const Color(0xFF0E1A2E),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isSelected ? AppColors.neonLimeCard : const Color(0xFF1B2B45),
+            width: isSelected ? 2.0 : 1.2,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: AppColors.primaryGreen.withValues(alpha: 0.15),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isSelected ? const Color(0xFF1C3A5A) : const Color(0xFF15263F),
+                border: Border.all(
+                  color: isSelected
+                      ? AppColors.primaryGreen
+                      : const Color(0xFF223856),
+                  width: 1.5,
+                ),
+              ),
+              child: Icon(
+                icon,
+                color: isSelected ? AppColors.primaryGreen : const Color(0xFFC8D4E6),
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (isSelected)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryGreen.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            'SELECTED',
+                            style: TextStyle(
+                              color: AppColors.primaryGreen,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: isSelected ? const Color(0xFFCBD5E1) : const Color(0xFFC8D4E6),
+                      fontSize: 12,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+              color: isSelected ? AppColors.primaryGreen : const Color(0xFF334B68),
+              size: 22,
+            ),
+          ],
         ),
       ),
     );

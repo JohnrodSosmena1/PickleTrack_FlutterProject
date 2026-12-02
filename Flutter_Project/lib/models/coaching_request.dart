@@ -1,3 +1,5 @@
+import '../core/utils/map_parsers.dart';
+
 enum CoachingRequestType {
   coaching,
   session,
@@ -49,36 +51,58 @@ class CoachingRequest {
   bool get isDeclined => status == CoachingRequestStatus.declined;
 
   factory CoachingRequest.fromMap(Map<String, dynamic> map, {String? id}) {
+    final reqTypeRaw = MapParsers.readString(
+      map,
+      ['request_type', 'requestType'],
+      fallback: 'coaching',
+    );
+    final statusRaw = MapParsers.readString(
+      map,
+      ['status'],
+      fallback: 'pending',
+    );
+
     return CoachingRequest(
-      id: id ?? map['id'] ?? '',
-      requestType: map['requestType'] == 'session' || map['request_type'] == 'session'
+      id: id ?? MapParsers.readString(map, ['id']),
+      requestType: reqTypeRaw == 'session'
           ? CoachingRequestType.session
           : CoachingRequestType.coaching,
-      targetId: map['targetId'] ?? map['target_id'] ?? '',
-      targetTitle: map['targetTitle'] ?? map['target_title'] ?? '',
-      playerId: map['playerId'] ?? map['player_id'] ?? '',
-      playerName: map['playerName'] ?? map['player_name'] ?? 'Player',
-      playerEmail: map['playerEmail'] ?? map['player_email'] ?? '',
-      coachId: map['coachId'] ?? map['coach_id'] ?? '',
-      coachName: map['coachName'] ?? map['coach_name'] ?? 'Coach',
-      preferredSchedule: map['preferredSchedule'] ?? map['preferred_schedule'] ?? 'Flexible',
-      skillLevel: map['skillLevel'] ?? map['skill_level'] ?? 'Intermediate',
-      message: map['message'],
-      status: map['status'] == 'accepted'
+      targetId: MapParsers.readString(
+        map,
+        ['target_id', 'targetId', 'session_id'],
+      ),
+      targetTitle: MapParsers.readString(
+        map,
+        ['target_title', 'targetTitle'],
+      ),
+      playerId: MapParsers.readString(map, ['player_id', 'playerId']),
+      playerName: MapParsers.readString(map, ['player_name', 'playerName']),
+      playerEmail: MapParsers.readString(
+        map,
+        ['player_email', 'playerEmail'],
+      ),
+      coachId: MapParsers.readString(map, ['coach_id', 'coachId']),
+      coachName: MapParsers.readString(map, ['coach_name', 'coachName']),
+      preferredSchedule: MapParsers.readString(
+        map,
+        ['preferred_schedule', 'preferredSchedule'],
+      ),
+      skillLevel: MapParsers.readString(
+        map,
+        ['skill_level', 'skillLevel'],
+        fallback: 'Beginner',
+      ),
+      message: MapParsers.readNullableString(map, ['message']),
+      status: statusRaw == 'accepted'
           ? CoachingRequestStatus.accepted
-          : map['status'] == 'declined'
+          : statusRaw == 'declined'
               ? CoachingRequestStatus.declined
               : CoachingRequestStatus.pending,
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt'].toString()) ?? DateTime.now()
-          : map['created_at'] != null
-              ? DateTime.tryParse(map['created_at'].toString()) ?? DateTime.now()
-              : DateTime.now(),
-      respondedAt: map['respondedAt'] != null
-          ? DateTime.tryParse(map['respondedAt'].toString())
-          : map['responded_at'] != null
-              ? DateTime.tryParse(map['responded_at'].toString())
-              : null,
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
+      respondedAt: MapParsers.readNullableDate(
+        map,
+        ['responded_at', 'respondedAt'],
+      ),
     );
   }
 
@@ -87,23 +111,22 @@ class CoachingRequest {
       'id': id,
       'request_type': requestType.name,
       'target_id': targetId,
+      'session_id': requestType == CoachingRequestType.session && targetId.isNotEmpty
+          ? targetId
+          : null,
       'target_title': targetTitle,
       'player_id': playerId,
-      'playerId': playerId,
       'player_name': playerName,
-      'playerName': playerName,
       'player_email': playerEmail,
-      'playerEmail': playerEmail,
       'coach_id': coachId,
-      'coachId': coachId,
       'coach_name': coachName,
-      'coachName': coachName,
       'preferred_schedule': preferredSchedule,
       'skill_level': skillLevel,
       'message': message,
       'status': status.name,
       'created_at': createdAt.toIso8601String(),
       'responded_at': respondedAt?.toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
     };
   }
 

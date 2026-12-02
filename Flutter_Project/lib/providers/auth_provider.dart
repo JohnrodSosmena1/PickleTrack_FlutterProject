@@ -1,13 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../models/app_user.dart';
 import '../core/constants/app_constants.dart';
+import '../models/app_user.dart';
 import '../services/auth_service.dart';
 
-class AuthProvider with ChangeNotifier {
+class AuthProvider extends ChangeNotifier {
   final AuthService _authService;
   AppUser? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
+  StreamSubscription<AppUser?>? _authSub;
 
   AuthProvider(this._authService) {
     _init();
@@ -15,20 +17,33 @@ class AuthProvider with ChangeNotifier {
 
   void _init() {
     _currentUser = _authService.currentUser;
-    _authService.authStateChanges().listen((user) {
+    _authService.currentUserNotifier.addListener(_onUserNotifierChanged);
+    _authSub = _authService.authStateChanges().listen((user) {
       _currentUser = user;
       notifyListeners();
     });
+  }
+
+  void _onUserNotifierChanged() {
+    final next = _authService.currentUserNotifier.value;
+    if (_currentUser?.uid != next?.uid ||
+        _currentUser?.fullName != next?.fullName ||
+        _currentUser?.profilePictureUrl != next?.profilePictureUrl ||
+        _currentUser?.playerLevel != next?.playerLevel ||
+        _currentUser?.bio != next?.bio ||
+        _currentUser?.specialization != next?.specialization) {
+      _currentUser = next;
+      notifyListeners();
+    }
   }
 
   AppUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
-
   bool get isCoach => _currentUser?.role == UserRole.coach;
   bool get isPlayer => _currentUser?.role == UserRole.player;
-  UserRole get role => _currentUser?.role ?? UserRole.player;
+  bool get isDemoMode => _authService.isUsingDemoUser;
 
   void clearError() {
     _errorMessage = null;
@@ -60,8 +75,10 @@ class AuthProvider with ChangeNotifier {
     required String fullName,
     required String email,
     required String password,
-    UserRole role = UserRole.player,
+    required UserRole role,
     String? profilePictureUrl,
+    String? specialization,
+    String? bio,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -74,6 +91,8 @@ class AuthProvider with ChangeNotifier {
         password: password,
         role: role,
         profilePictureUrl: profilePictureUrl,
+        specialization: specialization,
+        bio: bio,
       );
       _isLoading = false;
       notifyListeners();
@@ -93,10 +112,9 @@ class AuthProvider with ChangeNotifier {
 
     try {
       await _authService.sendPasswordResetEmail(email);
-      _isLoading = false;
-      notifyListeners();
     } catch (e) {
       _errorMessage = e.toString().replaceAll('Exception: ', '');
+    } finally {
       _isLoading = false;
       notifyListeners();
     }
@@ -105,23 +123,24 @@ class AuthProvider with ChangeNotifier {
   Future<void> updateProfile({
     String? fullName,
     String? profilePictureUrl,
-    String? bio,
     String? specialization,
+    String? bio,
     PlayerLevel? playerLevel,
   }) async {
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
 
     try {
       _currentUser = await _authService.updateProfile(
         fullName: fullName,
         profilePictureUrl: profilePictureUrl,
-        bio: bio,
         specialization: specialization,
+        bio: bio,
         playerLevel: playerLevel,
       );
     } catch (e) {
-      _errorMessage = e.toString();
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -134,7 +153,6 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  // Development & Testing Quick Logins
   Future<void> loginAsDemoJuan() async {
     await signIn('juan@email.com', 'password123');
   }
@@ -145,5 +163,12 @@ class AuthProvider with ChangeNotifier {
 
   Future<void> loginAsDemoPlayer() async {
     await signIn('john@pickletrack.com', 'password123');
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _authService.currentUserNotifier.removeListener(_onUserNotifierChanged);
+    super.dispose();
   }
 }

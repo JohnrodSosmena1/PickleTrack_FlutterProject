@@ -81,27 +81,32 @@ class SessionCard extends StatelessWidget {
             // Coach Name & Venue
             Row(
               children: [
-                const Icon(Icons.person_rounded, size: 14, color: Color(0xFF9AA8BF)),
+                const Icon(Icons.person_rounded, size: 14, color: Color(0xFFC8D4E6)),
                 const SizedBox(width: 4),
-                Text(
-                  session.coachName,
-                  style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    session.coachName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFFCBD5E1),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 const Text('•', style: TextStyle(color: Color(0xFF1B2B45))),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 const Icon(Icons.location_on_rounded, size: 14, color: AppColors.primaryGreen),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     '${session.venue} (${session.city})',
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xFF9AA8BF),
+                      color: Color(0xFFC8D4E6),
                       fontSize: 12,
                     ),
                   ),
@@ -115,12 +120,16 @@ class SessionCard extends StatelessWidget {
               children: [
                 const Icon(Icons.calendar_today_rounded, size: 13, color: AppColors.primaryGreen),
                 const SizedBox(width: 5),
-                Text(
-                  formattedDate,
-                  style: const TextStyle(
-                    color: Color(0xFF9AA8BF),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    formattedDate,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFFC8D4E6),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
@@ -150,7 +159,7 @@ class SessionCard extends StatelessWidget {
                       Icon(
                         Icons.group_outlined,
                         size: 14,
-                        color: session.slotsLeft <= 2 ? Colors.redAccent : const Color(0xFF9AA8BF),
+                        color: session.slotsLeft <= 2 ? Colors.redAccent : const Color(0xFFC8D4E6),
                       ),
                       const SizedBox(width: 5),
                       Text(
@@ -186,9 +195,12 @@ class SessionCard extends StatelessWidget {
                               builder: (_) => RequestCoachingSheet(session: session),
                             );
                           },
-                    child: Text(
-                      session.isFull ? 'Session Full' : 'Request Session',
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        session.isFull ? 'Session Full' : 'Request Session',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                      ),
                     ),
                   ),
                 ),

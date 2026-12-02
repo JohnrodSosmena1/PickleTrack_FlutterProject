@@ -1,3 +1,6 @@
+import 'package:intl/intl.dart';
+import '../core/utils/map_parsers.dart';
+
 class CoachingSessionListing {
   final String id;
   final String title;
@@ -34,41 +37,58 @@ class CoachingSessionListing {
 
   factory CoachingSessionListing.fromMap(Map<String, dynamic> map, {String? id}) {
     return CoachingSessionListing(
-      id: id ?? map['id'] ?? '',
-      title: map['title'] ?? '',
-      coachId: map['coachId'] ?? map['coach_id'] ?? '',
-      coachName: map['coachName'] ?? map['coach_name'] ?? 'Coach',
-      coachAvatarUrl: map['coachAvatarUrl'] ?? map['coach_avatar_url'],
-      venue: map['venue'] ?? '',
-      city: map['city'] ?? 'Manila',
-      dateTime: map['dateTime'] != null
-          ? DateTime.tryParse(map['dateTime'].toString()) ?? DateTime.now()
-          : map['date_time'] != null
-              ? DateTime.tryParse(map['date_time'].toString()) ?? DateTime.now()
-              : DateTime.now(),
-      skillLevel: map['skillLevel'] ?? map['skill_level'] ?? 'All levels',
-      totalSlots: (map['totalSlots'] ?? map['total_slots'] ?? 8) as int,
-      bookedSlots: (map['bookedSlots'] ?? map['booked_slots'] ?? 0) as int,
-      price: (map['price'] ?? 0.0).toDouble(),
-      description: map['description'] ?? '',
+      id: id ?? MapParsers.readString(map, ['id']),
+      title: MapParsers.readString(map, ['title']),
+      coachId: MapParsers.readString(map, ['coach_id', 'coachId']),
+      coachName: MapParsers.readString(map, ['coach_name', 'coachName']),
+      coachAvatarUrl: MapParsers.readNullableString(
+        map,
+        ['coach_avatar_url', 'coachAvatarUrl'],
+      ),
+      venue: MapParsers.readString(map, ['venue', 'court_name', 'courtName']),
+      city: MapParsers.readString(map, ['city'], fallback: 'Manila'),
+      dateTime: MapParsers.readDate(map, ['date_time', 'dateTime']),
+      skillLevel: MapParsers.readString(
+        map,
+        ['skill_level', 'skillLevel'],
+        fallback: 'All Levels',
+      ),
+      totalSlots: MapParsers.readInt(
+        map,
+        ['total_slots', 'slots_total', 'totalSlots'],
+        fallback: 8,
+      ),
+      bookedSlots: MapParsers.readInt(
+        map,
+        ['booked_slots', 'slots_taken', 'bookedSlots'],
+      ),
+      price: MapParsers.readDouble(map, ['price']),
+      description: MapParsers.readString(map, ['description']),
     );
   }
 
   Map<String, dynamic> toMap() {
+    final startStr = DateFormat('h:mm a').format(dateTime);
+    final endStr =
+        DateFormat('h:mm a').format(dateTime.add(const Duration(minutes: 90)));
     return {
       'id': id,
       'title': title,
       'coach_id': coachId,
-      'coachId': coachId,
       'coach_name': coachName,
-      'coachAvatarUrl': coachAvatarUrl,
       'coach_avatar_url': coachAvatarUrl,
+      'court_name': venue,
       'venue': venue,
       'city': city,
       'date_time': dateTime.toIso8601String(),
+      'date_string': DateFormat('EEE, MMM d').format(dateTime),
+      'start_time': startStr,
+      'end_time': endStr,
       'skill_level': skillLevel,
       'total_slots': totalSlots,
+      'slots_total': totalSlots,
       'booked_slots': bookedSlots,
+      'slots_taken': bookedSlots,
       'price': price,
       'description': description,
     };

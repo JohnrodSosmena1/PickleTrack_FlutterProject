@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/utils/map_parsers.dart';
 
 class AppUser {
   final String uid;
@@ -9,7 +10,6 @@ class AppUser {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  // Profile details
   final PlayerLevel playerLevel;
   final String? specialization;
   final String? bio;
@@ -54,35 +54,37 @@ class AppUser {
 
   Map<String, dynamic> toMap() {
     return {
-      'uid': uid,
-      'fullName': fullName,
+      'id': uid,
+      'full_name': fullName,
       'email': email,
       'role': role.name,
-      'profilePictureUrl': profilePictureUrl,
-      'playerLevel': playerLevel.name,
+      'profile_picture_url': profilePictureUrl,
+      'player_level': playerLevel.name,
       'specialization': specialization,
       'bio': bio,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
     };
   }
 
   factory AppUser.fromMap(Map<String, dynamic> map, String id) {
+    final resolvedId = MapParsers.readString(map, ['id', 'uid'], fallback: id);
     return AppUser(
-      uid: id,
-      fullName: map['fullName'] ?? 'User',
-      email: map['email'] ?? '',
-      role: UserRole.fromString(map['role']),
-      profilePictureUrl: map['profilePictureUrl'],
-      playerLevel: PlayerLevel.fromString(map['playerLevel']),
-      specialization: map['specialization'],
-      bio: map['bio'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.tryParse(map['updatedAt']) ?? DateTime.now()
-          : DateTime.now(),
+      uid: resolvedId,
+      fullName: MapParsers.readString(map, ['full_name', 'fullName']),
+      email: MapParsers.readString(map, ['email']),
+      role: UserRole.fromString(MapParsers.readNullableString(map, ['role'])),
+      profilePictureUrl: MapParsers.readNullableString(
+        map,
+        ['profile_picture_url', 'profilePictureUrl'],
+      ),
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
+      updatedAt: MapParsers.readDate(map, ['updated_at', 'updatedAt']),
+      playerLevel: PlayerLevel.fromString(
+        MapParsers.readNullableString(map, ['player_level', 'playerLevel']),
+      ),
+      specialization: MapParsers.readNullableString(map, ['specialization']),
+      bio: MapParsers.readNullableString(map, ['bio']),
     );
   }
 }

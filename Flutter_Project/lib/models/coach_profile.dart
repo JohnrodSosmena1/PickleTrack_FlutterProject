@@ -1,3 +1,5 @@
+import '../core/utils/map_parsers.dart';
+
 class CoachProfile {
   final String userId;
   final String displayName;
@@ -27,41 +29,53 @@ class CoachProfile {
 
   factory CoachProfile.fromMap(Map<String, dynamic> map, {String? id}) {
     return CoachProfile(
-      userId: id ?? map['userId'] ?? map['user_id'] ?? '',
-      displayName: map['displayName'] ?? map['display_name'] ?? 'Coach',
-      photoUrl: map['photoUrl'] ?? map['photo_url'],
-      city: map['city'] ?? 'Manila',
-      yearsExperience: (map['yearsExperience'] ?? map['years_experience'] ?? 0) as int,
-      specialties: List<String>.from(map['specialties'] ?? []),
-      skillLevels: List<String>.from(map['skillLevels'] ?? map['skill_levels'] ?? []),
-      hourlyRate: (map['hourlyRate'] ?? map['hourly_rate'] ?? 0.0).toDouble(),
-      bio: map['bio'] ?? '',
-      availableSchedule: map['availableSchedule'] ?? map['available_schedule'] ?? 'Weekdays & Weekends',
-      isActive: map['isActive'] ?? map['is_active'] ?? true,
+      userId: id ??
+          MapParsers.readString(map, ['user_id', 'userId'], fallback: ''),
+      displayName: MapParsers.readString(
+        map,
+        ['display_name', 'displayName'],
+        fallback: 'Coach',
+      ),
+      photoUrl: MapParsers.readNullableString(map, ['photo_url', 'photoUrl']),
+      city: MapParsers.readString(map, ['city'], fallback: 'Manila'),
+      yearsExperience: MapParsers.readInt(
+        map,
+        ['years_experience', 'yearsExperience'],
+        fallback: 1,
+      ),
+      specialties: MapParsers.readStringList(map, ['specialties']),
+      skillLevels: MapParsers.readStringList(
+        map,
+        ['skill_levels', 'skillLevels'],
+      ),
+      hourlyRate: MapParsers.readDouble(map, ['hourly_rate', 'hourlyRate']),
+      bio: MapParsers.readString(map, ['bio']),
+      availableSchedule: MapParsers.readString(
+        map,
+        ['available_schedule', 'availableSchedule'],
+      ),
+      isActive: MapParsers.readBool(
+        map,
+        ['is_active', 'isActive'],
+        fallback: true,
+      ),
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
       'user_id': userId,
-      'userId': userId,
       'display_name': displayName,
-      'displayName': displayName,
       'photo_url': photoUrl,
-      'photoUrl': photoUrl,
       'city': city,
       'years_experience': yearsExperience,
-      'yearsExperience': yearsExperience,
       'specialties': specialties,
       'skill_levels': skillLevels,
-      'skillLevels': skillLevels,
       'hourly_rate': hourlyRate,
-      'hourlyRate': hourlyRate,
       'bio': bio,
       'available_schedule': availableSchedule,
-      'availableSchedule': availableSchedule,
       'is_active': isActive,
-      'isActive': isActive,
+      'updated_at': DateTime.now().toIso8601String(),
     };
   }
 

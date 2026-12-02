@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/utils/map_parsers.dart';
 
 class ActivityItem {
   final String id;
@@ -24,28 +25,29 @@ class ActivityItem {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'actorId': actorId,
-      'actorName': actorName,
-      'roomId': roomId,
-      'recipientId': recipientId,
+      'actor_id': actorId,
+      'actor_name': actorName,
+      'room_id': roomId,
+      'recipient_id': recipientId,
       'type': type.name,
       'description': description,
-      'createdAt': createdAt.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
     };
   }
 
   factory ActivityItem.fromMap(Map<String, dynamic> map, String docId) {
     return ActivityItem(
-      id: docId,
-      actorId: map['actorId'] ?? '',
-      actorName: map['actorName'] ?? 'User',
-      roomId: map['roomId'],
-      recipientId: map['recipientId'],
-      type: ActivityType.fromString(map['type']),
-      description: map['description'] ?? '',
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
-          : DateTime.now(),
+      id: docId.isNotEmpty ? docId : MapParsers.readString(map, ['id']),
+      actorId: MapParsers.readString(map, ['actor_id', 'actorId']),
+      actorName: MapParsers.readString(map, ['actor_name', 'actorName']),
+      roomId: MapParsers.readNullableString(map, ['room_id', 'roomId']),
+      recipientId: MapParsers.readNullableString(
+        map,
+        ['recipient_id', 'recipientId'],
+      ),
+      type: ActivityType.fromString(MapParsers.readNullableString(map, ['type'])),
+      description: MapParsers.readString(map, ['description']),
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
     );
   }
 }

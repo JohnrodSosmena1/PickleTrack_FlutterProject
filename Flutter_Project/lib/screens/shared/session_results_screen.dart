@@ -18,11 +18,10 @@ class SessionResultsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalAttempts = drillResults.fold<int>(0, (sum, r) => sum + r.attempts);
-    final totalSuccess = drillResults.fold<int>(0, (sum, r) => sum + r.successfulAttempts);
-    final overallAccuracy = totalAttempts > 0
-        ? ((totalSuccess / totalAttempts) * 100).toStringAsFixed(1)
-        : '0.0';
+    final passedCount = drillResults.where((r) => r.status == 'passed').length;
+    final passRate = drillResults.isNotEmpty
+        ? ((passedCount / drillResults.length) * 100).round()
+        : 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -81,7 +80,7 @@ class SessionResultsScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: _statBox(
-                            title: 'Drills Completed',
+                            title: 'Drills Logged',
                             value: '${drillResults.length}',
                             icon: Icons.sports_tennis_rounded,
                           ),
@@ -89,9 +88,11 @@ class SessionResultsScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: _statBox(
-                            title: 'Overall Accuracy',
-                            value: '$overallAccuracy%',
-                            icon: Icons.track_changes_rounded,
+                            title: 'Drills Passed',
+                            value: drillResults.isEmpty
+                                ? '—'
+                                : '$passedCount/${drillResults.length} ($passRate%)',
+                            icon: Icons.check_circle_outline_rounded,
                             isHighlight: true,
                           ),
                         ),
@@ -255,7 +256,31 @@ class SessionResultsScreen extends StatelessWidget {
   }
 
   Widget _buildDrillResultCard(DrillResult result) {
-    final percent = (result.accuracy / 100).clamp(0.0, 1.0);
+    final Color statusColor;
+    final Color statusBg;
+    final IconData statusIcon;
+    final double barValue;
+
+    switch (result.status) {
+      case 'passed':
+        statusColor = AppColors.primaryGreen;
+        statusBg = AppColors.activeGreenBg;
+        statusIcon = Icons.check_circle_rounded;
+        barValue = 1.0;
+        break;
+      case 'needs_improvement':
+        statusColor = const Color(0xFFFBBF24);
+        statusBg = const Color(0xFF2E2209);
+        statusIcon = Icons.trending_up_rounded;
+        barValue = 0.6;
+        break;
+      default:
+        statusColor = AppColors.dangerRed;
+        statusBg = const Color(0xFF2E151B);
+        statusIcon = Icons.cancel_rounded;
+        barValue = 0.25;
+        break;
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -270,47 +295,41 @@ class SessionResultsScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                result.drillName,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  result.drillName,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: result.accuracy >= 70
-                      ? AppColors.activeGreenBg
-                      : AppColors.surfaceVariant,
+                  color: statusBg,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: result.accuracy >= 70
-                        ? AppColors.primaryGreen.withValues(alpha: 0.3)
-                        : AppColors.borderLight,
+                    color: statusColor.withValues(alpha: 0.4),
                   ),
                 ),
-                child: Text(
-                  '${result.accuracy.toInt()}%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: result.accuracy >= 70
-                        ? AppColors.primaryGreen
-                        : AppColors.textSecondary,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, size: 13, color: statusColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      result.statusLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Successful Reps: ${result.successfulAttempts} / ${result.attempts}',
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
             ],
           ),
@@ -318,12 +337,10 @@ class SessionResultsScreen extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
-              value: percent,
+              value: barValue,
               minHeight: 6,
               backgroundColor: AppColors.surfaceVariant,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                result.accuracy >= 70 ? AppColors.primaryGreen : AppColors.accentOrange,
-              ),
+              valueColor: AlwaysStoppedAnimation<Color>(statusColor),
             ),
           ),
           if (result.notes != null && result.notes!.isNotEmpty) ...[

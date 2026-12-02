@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/utils/map_parsers.dart';
 
 class CoachingRoom {
   final String id;
@@ -53,10 +54,6 @@ class CoachingRoom {
   bool get isArchived => status == CoachingRoomStatus.archived;
 
   CoachingRoom copyWith({
-    String? coachName,
-    String? coachAvatarUrl,
-    String? playerName,
-    String? playerAvatarUrl,
     String? programName,
     DateTime? startDate,
     DateTime? plannedEndDate,
@@ -73,11 +70,11 @@ class CoachingRoom {
     return CoachingRoom(
       id: id,
       coachId: coachId,
-      coachName: coachName ?? this.coachName,
-      coachAvatarUrl: coachAvatarUrl ?? this.coachAvatarUrl,
+      coachName: coachName,
+      coachAvatarUrl: coachAvatarUrl,
       playerId: playerId,
-      playerName: playerName ?? this.playerName,
-      playerAvatarUrl: playerAvatarUrl ?? this.playerAvatarUrl,
+      playerName: playerName,
+      playerAvatarUrl: playerAvatarUrl,
       invitationId: invitationId,
       programName: programName ?? this.programName,
       startDate: startDate ?? this.startDate,
@@ -88,7 +85,8 @@ class CoachingRoom {
       secondaryGoals: secondaryGoals ?? this.secondaryGoals,
       trainingFrequency: trainingFrequency ?? this.trainingFrequency,
       totalSessions: totalSessions ?? this.totalSessions,
-      latestEvaluationScore: latestEvaluationScore ?? this.latestEvaluationScore,
+      latestEvaluationScore:
+          latestEvaluationScore ?? this.latestEvaluationScore,
       completionNotes: completionNotes ?? this.completionNotes,
       createdAt: createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
@@ -98,62 +96,91 @@ class CoachingRoom {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'coachId': coachId,
-      'coachName': coachName,
-      'coachAvatarUrl': coachAvatarUrl,
-      'playerId': playerId,
-      'playerName': playerName,
-      'playerAvatarUrl': playerAvatarUrl,
-      'invitationId': invitationId,
-      'programName': programName,
-      'startDate': startDate.toIso8601String(),
-      'plannedEndDate': plannedEndDate.toIso8601String(),
-      'completedAt': completedAt?.toIso8601String(),
+      'coach_id': coachId,
+      'coach_name': coachName,
+      'coach_avatar_url': coachAvatarUrl,
+      'player_id': playerId,
+      'player_name': playerName,
+      'player_avatar_url': playerAvatarUrl,
+      'invitation_id': invitationId,
+      'program_name': programName,
+      'start_date': startDate.toIso8601String(),
+      'planned_end_date': plannedEndDate.toIso8601String(),
+      'completed_at': completedAt?.toIso8601String(),
       'status': status.name,
-      'mainGoal': mainGoal,
-      'secondaryGoals': secondaryGoals,
-      'trainingFrequency': trainingFrequency,
-      'totalSessions': totalSessions,
-      'latestEvaluationScore': latestEvaluationScore,
-      'completionNotes': completionNotes,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'main_goal': mainGoal,
+      'secondary_goals': secondaryGoals,
+      'training_frequency': trainingFrequency,
+      'total_sessions': totalSessions,
+      'latest_evaluation_score': latestEvaluationScore,
+      'completion_notes': completionNotes,
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
     };
   }
 
   factory CoachingRoom.fromMap(Map<String, dynamic> map, String docId) {
+    final now = DateTime.now();
     return CoachingRoom(
-      id: docId,
-      coachId: map['coachId'] ?? '',
-      coachName: map['coachName'] ?? 'Coach',
-      coachAvatarUrl: map['coachAvatarUrl'],
-      playerId: map['playerId'] ?? '',
-      playerName: map['playerName'] ?? 'Player',
-      playerAvatarUrl: map['playerAvatarUrl'],
-      invitationId: map['invitationId'],
-      programName: map['programName'] ?? 'Pickleball Development',
-      startDate: map['startDate'] != null
-          ? DateTime.tryParse(map['startDate']) ?? DateTime.now()
-          : DateTime.now(),
-      plannedEndDate: map['plannedEndDate'] != null
-          ? DateTime.tryParse(map['plannedEndDate']) ?? DateTime.now().add(const Duration(days: 90))
-          : DateTime.now().add(const Duration(days: 90)),
-      completedAt: map['completedAt'] != null ? DateTime.tryParse(map['completedAt']) : null,
-      status: CoachingRoomStatus.fromString(map['status']),
-      mainGoal: map['mainGoal'] ?? '',
-      secondaryGoals: map['secondaryGoals'] != null
-          ? List<String>.from(map['secondaryGoals'])
-          : [],
-      trainingFrequency: map['trainingFrequency'] ?? '2x per week',
-      totalSessions: map['totalSessions'] ?? 0,
-      latestEvaluationScore: (map['latestEvaluationScore'] as num?)?.toDouble(),
-      completionNotes: map['completionNotes'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.tryParse(map['updatedAt']) ?? DateTime.now()
-          : DateTime.now(),
+      id: docId.isNotEmpty ? docId : MapParsers.readString(map, ['id']),
+      coachId: MapParsers.readString(map, ['coach_id', 'coachId']),
+      coachName: MapParsers.readString(map, ['coach_name', 'coachName']),
+      coachAvatarUrl: MapParsers.readNullableString(
+        map,
+        ['coach_avatar_url', 'coachAvatarUrl'],
+      ),
+      playerId: MapParsers.readString(map, ['player_id', 'playerId']),
+      playerName: MapParsers.readString(map, ['player_name', 'playerName']),
+      playerAvatarUrl: MapParsers.readNullableString(
+        map,
+        ['player_avatar_url', 'playerAvatarUrl'],
+      ),
+      invitationId: MapParsers.readNullableString(
+        map,
+        ['invitation_id', 'invitationId'],
+      ),
+      programName: MapParsers.readString(
+        map,
+        ['program_name', 'programName'],
+        fallback: 'Training Program',
+      ),
+      startDate: MapParsers.readDate(map, ['start_date', 'startDate'], fallback: now),
+      plannedEndDate: MapParsers.readDate(
+        map,
+        ['planned_end_date', 'plannedEndDate'],
+        fallback: now.add(const Duration(days: 90)),
+      ),
+      completedAt: MapParsers.readNullableDate(
+        map,
+        ['completed_at', 'completedAt'],
+      ),
+      status: CoachingRoomStatus.fromString(
+        MapParsers.readNullableString(map, ['status']),
+      ),
+      mainGoal: MapParsers.readString(map, ['main_goal', 'mainGoal']),
+      secondaryGoals: MapParsers.readStringList(
+        map,
+        ['secondary_goals', 'secondaryGoals'],
+      ),
+      trainingFrequency: MapParsers.readString(
+        map,
+        ['training_frequency', 'trainingFrequency'],
+        fallback: '2x per week',
+      ),
+      totalSessions: MapParsers.readInt(
+        map,
+        ['total_sessions', 'totalSessions'],
+      ),
+      latestEvaluationScore: MapParsers.readNullableDouble(
+        map,
+        ['latest_evaluation_score', 'latestEvaluationScore'],
+      ),
+      completionNotes: MapParsers.readNullableString(
+        map,
+        ['completion_notes', 'completionNotes'],
+      ),
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
+      updatedAt: MapParsers.readDate(map, ['updated_at', 'updatedAt']),
     );
   }
 }

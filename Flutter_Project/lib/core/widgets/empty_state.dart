@@ -66,7 +66,7 @@ class EmptyState extends StatelessWidget {
               CustomButton(
                 text: buttonText!,
                 onPressed: onButtonPressed,
-                width: 200,
+                width: 220,
                 height: 46,
               ),
             ],

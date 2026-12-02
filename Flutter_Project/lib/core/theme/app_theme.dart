@@ -86,7 +86,7 @@ class AppTheme {
           elevation: 0,
           backgroundColor: AppColors.primaryGreen,
           foregroundColor: AppColors.textOnPrimary,
-          minimumSize: const Size.fromHeight(52),
+          minimumSize: const Size(0, 52),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -102,7 +102,7 @@ class AppTheme {
           elevation: 0,
           foregroundColor: Colors.white,
           side: const BorderSide(color: AppColors.border, width: 1.5),
-          minimumSize: const Size.fromHeight(52),
+          minimumSize: const Size(0, 52),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),

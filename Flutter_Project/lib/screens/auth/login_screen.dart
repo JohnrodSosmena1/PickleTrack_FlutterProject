@@ -544,7 +544,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  color: Colors.white60,
+                                                  color: Color(0xFFD6E0EC),
                                                   fontSize: 9.5,
                                                 ),
                                               ),
@@ -610,7 +610,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  color: Colors.white60,
+                                                  color: Color(0xFFD6E0EC),
                                                   fontSize: 9.5,
                                                 ),
                                               ),

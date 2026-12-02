@@ -142,7 +142,7 @@ class CoachProfileScreen extends StatelessWidget {
                             Text(
                               coach.city,
                               style: const TextStyle(
-                                color: Color(0xFF9AA8BF),
+                                color: Color(0xFFC8D4E6),
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -153,7 +153,7 @@ class CoachProfileScreen extends StatelessWidget {
                             Text(
                               '${coach.yearsExperience} yrs exp',
                               style: const TextStyle(
-                                color: Color(0xFF9AA8BF),
+                                color: Color(0xFFC8D4E6),
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),

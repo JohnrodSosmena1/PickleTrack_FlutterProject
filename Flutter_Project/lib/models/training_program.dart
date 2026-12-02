@@ -1,3 +1,5 @@
+import '../core/utils/map_parsers.dart';
+
 class TrainingProgram {
   final String id;
   final String roomId;
@@ -31,44 +33,50 @@ class TrainingProgram {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'roomId': roomId,
+      'room_id': roomId,
       'name': name,
       'description': description,
-      'mainGoal': mainGoal,
-      'secondaryGoals': secondaryGoals,
-      'startDate': startDate.toIso8601String(),
-      'endDate': endDate.toIso8601String(),
-      'trainingFrequency': trainingFrequency,
+      'main_goal': mainGoal,
+      'secondary_goals': secondaryGoals,
+      'start_date': startDate.toIso8601String(),
+      'end_date': endDate.toIso8601String(),
+      'training_frequency': trainingFrequency,
       'status': status,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
     };
   }
 
   factory TrainingProgram.fromMap(Map<String, dynamic> map, String docId) {
+    final now = DateTime.now();
     return TrainingProgram(
-      id: docId,
-      roomId: map['roomId'] ?? '',
-      name: map['name'] ?? 'Training Program',
-      description: map['description'] ?? '',
-      mainGoal: map['mainGoal'] ?? '',
-      secondaryGoals: map['secondaryGoals'] != null
-          ? List<String>.from(map['secondaryGoals'])
-          : [],
-      startDate: map['startDate'] != null
-          ? DateTime.tryParse(map['startDate']) ?? DateTime.now()
-          : DateTime.now(),
-      endDate: map['endDate'] != null
-          ? DateTime.tryParse(map['endDate']) ?? DateTime.now().add(const Duration(days: 90))
-          : DateTime.now().add(const Duration(days: 90)),
-      trainingFrequency: map['trainingFrequency'] ?? '2x per week',
-      status: map['status'] ?? 'active',
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt']) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.tryParse(map['updatedAt']) ?? DateTime.now()
-          : DateTime.now(),
+      id: docId.isNotEmpty ? docId : MapParsers.readString(map, ['id']),
+      roomId: MapParsers.readString(map, ['room_id', 'roomId']),
+      name: MapParsers.readString(
+        map,
+        ['name'],
+        fallback: 'Training Program',
+      ),
+      description: MapParsers.readString(map, ['description']),
+      mainGoal: MapParsers.readString(map, ['main_goal', 'mainGoal']),
+      secondaryGoals: MapParsers.readStringList(
+        map,
+        ['secondary_goals', 'secondaryGoals'],
+      ),
+      startDate: MapParsers.readDate(map, ['start_date', 'startDate'], fallback: now),
+      endDate: MapParsers.readDate(
+        map,
+        ['end_date', 'endDate'],
+        fallback: now.add(const Duration(days: 90)),
+      ),
+      trainingFrequency: MapParsers.readString(
+        map,
+        ['training_frequency', 'trainingFrequency'],
+        fallback: '2x per week',
+      ),
+      status: MapParsers.readString(map, ['status'], fallback: 'active'),
+      createdAt: MapParsers.readDate(map, ['created_at', 'createdAt']),
+      updatedAt: MapParsers.readDate(map, ['updated_at', 'updatedAt']),
     );
   }
 }

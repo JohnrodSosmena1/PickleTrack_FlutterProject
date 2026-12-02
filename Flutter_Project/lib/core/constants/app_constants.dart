@@ -6,23 +6,25 @@ class AppConstants {
   static const String appTagline = 'Train. Track. Improve.';
   static const String appMotto = 'Better Players Build Better Games';
 
-  // Firestore Collection Names
-  static const String colUsers = 'users';
-  static const String colPlayerProfiles = 'playerProfiles';
-  static const String colCoachProfiles = 'coachProfiles';
-  static const String colInvitations = 'invitations';
-  static const String colCoachingRooms = 'coachingRooms';
-  static const String colEvaluations = 'evaluations';
-  static const String colTrainingPrograms = 'trainingPrograms';
-  static const String colDrills = 'drills';
-  static const String colDrillAssignments = 'drillAssignments';
-  static const String colTrainingSessions = 'trainingSessions';
-  static const String colDrillResults = 'drillResults';
-  static const String colFeedback = 'feedback';
-  static const String colActivities = 'activities';
-  static const String colCourts = 'courts';
-  static const String colCoachingSessionListings = 'coachingSessionListings';
-  static const String colCoachingRequests = 'coachingRequests';
+  // Supabase PostgreSQL Table Names
+  static const String tableUsers = 'users';
+  static const String tableCoachProfiles = 'coach_profiles';
+  static const String tableCourts = 'courts';
+  static const String tableCoachingRooms = 'coaching_rooms';
+  static const String tableInvitations = 'invitations';
+  static const String tableEvaluations = 'evaluations';
+  static const String tableDrills = 'drills';
+  static const String tableTrainingPrograms = 'training_programs';
+  static const String tableDrillAssignments = 'drill_assignments';
+  static const String tableTrainingSessions = 'training_sessions';
+  static const String tableDrillResults = 'drill_results';
+  static const String tableCoachFeedback = 'coach_feedback';
+  static const String tableActivityItems = 'activity_items';
+  static const String tableCoachingSessionListings = 'coaching_session_listings';
+  static const String tableCoachingRequests = 'coaching_requests';
+  static const String tableMatches = 'matches';
+  static const String tableOpenPlaySessions = 'open_play_sessions';
+  static const String tableCourtBookings = 'court_bookings';
 }
 
 /// User roles
@@ -198,7 +200,11 @@ enum ActivityType {
   evaluationUpdated('Evaluation Updated'),
   feedbackAdded('Coach Feedback Added'),
   playerLevelUpdated('Player Level Updated'),
-  programCompleted('Coaching Program Completed');
+  roomCreated('Coaching Room Created'),
+  programCompleted('Coaching Program Completed'),
+  soloDrillLogged('Solo Drill Practiced'),
+  matchLogged('Match Logged'),
+  openPlayJoined('Open Play Joined');
 
   final String title;
   String get label => title;

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/date_formatter.dart';
-import '../../core/utils/validators.dart';
+import '../../core/utils/time_utils.dart';
 import '../../core/widgets/custom_button.dart';
 import '../../models/drill_result.dart';
 import '../../models/drill.dart';
@@ -28,45 +28,64 @@ class RecordSessionScreen extends StatefulWidget {
 class _DrillEntry {
   final String drillId;
   final String drillName;
-  final TextEditingController attemptsCtrl;
-  final TextEditingController successCtrl;
+  final String? assignmentId;
+  final int targetReps;
+  String status; // 'passed', 'needs_improvement', 'failed'
   final TextEditingController notesCtrl;
 
   _DrillEntry({
     required this.drillId,
     required this.drillName,
-    int initialAttempts = 20,
-    int initialSuccess = 14,
-  })  : attemptsCtrl = TextEditingController(text: '$initialAttempts'),
-        successCtrl = TextEditingController(text: '$initialSuccess'),
-        notesCtrl = TextEditingController();
-
-  int get attempts => int.tryParse(attemptsCtrl.text) ?? 0;
-  int get successful => int.tryParse(successCtrl.text) ?? 0;
-  double get accuracy => Validators.calculateAccuracy(successful, attempts);
+    this.assignmentId,
+    this.targetReps = 20,
+    this.status = 'passed',
+  }) : notesCtrl = TextEditingController();
 
   void dispose() {
-    attemptsCtrl.dispose();
-    successCtrl.dispose();
     notesCtrl.dispose();
   }
 }
 
 class _RecordSessionScreenState extends State<RecordSessionScreen> {
   DateTime _sessionDate = DateTime.now();
+  TimeOfDay _startTime = const TimeOfDay(hour: 17, minute: 0);
+  TimeOfDay _endTime = const TimeOfDay(hour: 18, minute: 30);
   AttendanceStatus _attendance = AttendanceStatus.present;
-  final _notesController = TextEditingController(text: 'Good control today. Still needs work on transition shots.');
-  final _feedbackController = TextEditingController(text: 'Great focus on kitchen patience! Keep working on third shot drop height.');
+  final _notesController = TextEditingController();
+  final _feedbackController = TextEditingController();
   final List<_DrillEntry> _drillEntries = [];
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    // Default 3 drills matching the mockup
-    _drillEntries.add(_DrillEntry(drillId: 'drill_3', drillName: 'Third-Shot Drop', initialAttempts: 20, initialSuccess: 14));
-    _drillEntries.add(_DrillEntry(drillId: 'drill_1', drillName: 'Dinking', initialAttempts: 20, initialSuccess: 16));
-    _drillEntries.add(_DrillEntry(drillId: 'drill_5', drillName: 'Volley', initialAttempts: 20, initialSuccess: 13));
+    final coaching = context.read<CoachingProvider>();
+    final assignments = coaching.getAssignmentsForRoom(widget.roomId);
+    if (assignments.isNotEmpty) {
+      for (final a in assignments.take(3)) {
+        _drillEntries.add(
+          _DrillEntry(
+            drillId: a.drillId,
+            drillName: a.drillName,
+            assignmentId: a.id,
+            targetReps: a.targetRepetitions,
+            status: (a.status == 'needs_improvement' || a.status == 'failed')
+                ? a.status
+                : 'passed',
+          ),
+        );
+      }
+    } else {
+      for (final d in coaching.filteredDrills.take(2)) {
+        _drillEntries.add(
+          _DrillEntry(
+            drillId: d.id,
+            drillName: d.name,
+            targetReps: d.recommendedRepetitions,
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -87,7 +106,45 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
       lastDate: DateTime.now().add(const Duration(days: 30)),
     );
     if (picked != null) {
-      setState(() => _sessionDate = picked);
+      setState(() {
+        _sessionDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _startTime.hour,
+          _startTime.minute,
+        );
+      });
+    }
+  }
+
+  String _formatTod(TimeOfDay tod) {
+    final dt = DateTime(2026, 1, 1, tod.hour, tod.minute);
+    return TimeUtils.formatTime(dt);
+  }
+
+  Future<void> _pickTime({required bool isStart}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: isStart ? _startTime : _endTime,
+    );
+    if (picked != null) {
+      setState(() {
+        if (isStart) {
+          _startTime = picked;
+          final endTotal = (picked.hour * 60 + picked.minute + 90).clamp(0, 23 * 60 + 45);
+          _endTime = TimeOfDay(hour: endTotal ~/ 60, minute: endTotal % 60);
+          _sessionDate = DateTime(
+            _sessionDate.year,
+            _sessionDate.month,
+            _sessionDate.day,
+            picked.hour,
+            picked.minute,
+          );
+        } else {
+          _endTime = picked;
+        }
+      });
     }
   }
 
@@ -101,8 +158,7 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
           _DrillEntry(
             drillId: selectedDrill.id,
             drillName: selectedDrill.name,
-            initialAttempts: selectedDrill.recommendedRepetitions,
-            initialSuccess: (selectedDrill.recommendedRepetitions * 0.7).round(),
+            targetReps: selectedDrill.recommendedRepetitions,
           ),
         );
       });
@@ -110,32 +166,27 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
   }
 
   Future<void> _handleSaveSession() async {
-    // Validate inputs
-    for (final entry in _drillEntries) {
-      final err = Validators.drillAttempts(entry.attempts, entry.successful);
-      if (err != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${entry.drillName}: $err'), backgroundColor: AppColors.dangerRed),
-        );
-        return;
-      }
-    }
-
     setState(() => _isSaving = true);
     final coaching = context.read<CoachingProvider>();
+    final recordedByName =
+        context.read<AuthProvider>().currentUser?.fullName ?? 'Coach Mark';
 
     final results = _drillEntries.map((e) {
+      final acc = DrillResult.defaultAccuracyForStatus(e.status);
+      final succ = ((e.targetReps * acc) / 100).round();
       return DrillResult(
-        id: '',
+        id: 'res_${DateTime.now().millisecondsSinceEpoch}_${e.drillId}',
         roomId: widget.roomId,
         sessionId: '',
         drillId: e.drillId,
         drillName: e.drillName,
-        attempts: e.attempts,
-        successfulAttempts: e.successful,
-        accuracy: e.accuracy,
+        assignmentId: e.assignmentId,
+        attempts: e.targetReps,
+        successfulAttempts: succ,
+        accuracy: acc,
+        status: e.status,
         notes: e.notesCtrl.text.trim().isNotEmpty ? e.notesCtrl.text.trim() : null,
-        recordedBy: context.read<AuthProvider>().currentUser?.fullName ?? 'Coach Mark',
+        recordedBy: recordedByName,
       );
     }).toList();
 
@@ -143,6 +194,8 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
       roomId: widget.roomId,
       playerId: widget.playerId,
       sessionDate: _sessionDate,
+      startTime: _formatTod(_startTime),
+      endTime: _formatTod(_endTime),
       attendanceStatus: _attendance,
       drillsCovered: _drillEntries.map((e) => e.drillName).toList(),
       results: results,
@@ -195,7 +248,7 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
                       const Icon(Icons.calendar_month_outlined, color: AppColors.primaryGreen, size: 22),
                       const SizedBox(width: 12),
                       Text(
-                        DateFormatter.formatDateTime(_sessionDate),
+                        DateFormatter.formatShort(_sessionDate),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -207,6 +260,74 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
                     ],
                   ),
                 ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _pickTime(isStart: true),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.schedule_rounded, color: AppColors.primaryGreen, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Start: ${_formatTod(_startTime)}',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _pickTime(isStart: false),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.timer_outlined, color: AppColors.textSecondary, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'End: ${_formatTod(_endTime)}',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
 
@@ -352,29 +473,26 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    entry.drillName,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryGreenLight,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    '${entry.accuracy.toInt()}%',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryGreen,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.drillName,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Target: ${entry.targetReps} reps',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (_drillEntries.length > 1)
@@ -391,38 +509,86 @@ class _RecordSessionScreenState extends State<RecordSessionScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: entry.successCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Successful',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
+                _drillStatusPill(
+                  entry: entry,
+                  value: 'passed',
+                  label: 'Passed',
+                  color: AppColors.primaryGreen,
+                  icon: Icons.check_circle_rounded,
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    '/',
-                    style: TextStyle(fontSize: 20, color: AppColors.textSecondary),
-                  ),
+                const SizedBox(width: 8),
+                _drillStatusPill(
+                  entry: entry,
+                  value: 'needs_improvement',
+                  label: 'Needs Improvement',
+                  color: const Color(0xFFFBBF24),
+                  icon: Icons.trending_up_rounded,
                 ),
-                Expanded(
-                  child: TextField(
-                    controller: entry.attemptsCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Total Attempts',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
+                const SizedBox(width: 8),
+                _drillStatusPill(
+                  entry: entry,
+                  value: 'failed',
+                  label: 'Failed',
+                  color: AppColors.dangerRed,
+                  icon: Icons.cancel_rounded,
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: entry.notesCtrl,
+              decoration: const InputDecoration(
+                hintText: 'Optional drill cue or coach note...',
+                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _drillStatusPill({
+    required _DrillEntry entry,
+    required String value,
+    required String label,
+    required Color color,
+    required IconData icon,
+  }) {
+    final isSelected = entry.status == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => entry.status = value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? color.withValues(alpha: 0.16)
+                : AppColors.surfaceVariant,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? color : AppColors.border,
+              width: isSelected ? 1.4 : 1.0,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 16, color: isSelected ? color : AppColors.textSecondary),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    color: isSelected ? color : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

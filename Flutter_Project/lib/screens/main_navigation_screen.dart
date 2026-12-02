@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
+import '../providers/coaching_provider.dart';
 import 'home/home_screen.dart';
 import 'rooms/rooms_screen.dart';
+import 'schedule/schedule_screen.dart';
 import 'explore/explore_screen.dart';
-import 'progress/progress_screen.dart';
 import 'profile/profile_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -24,8 +26,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final List<Widget> _screens = const [
     HomeScreen(),
     RoomsScreen(),
+    ScheduleScreen(),
     ExploreScreen(),
-    ProgressScreen(),
     ProfileScreen(),
   ];
 
@@ -37,14 +39,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   static const List<_NavItem> _navItems = [
     _NavItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: 'Home'),
-    _NavItem(icon: Icons.meeting_room_outlined, selectedIcon: Icons.meeting_room_rounded, label: 'Rooms'),
+    _NavItem(icon: Icons.school_outlined, selectedIcon: Icons.school_rounded, label: 'Programs'),
+    _NavItem(icon: Icons.calendar_month_outlined, selectedIcon: Icons.calendar_month_rounded, label: 'Schedule'),
     _NavItem(icon: Icons.explore_outlined, selectedIcon: Icons.explore_rounded, label: 'Explore'),
-    _NavItem(icon: Icons.bar_chart_outlined, selectedIcon: Icons.bar_chart_rounded, label: 'Progress'),
     _NavItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: 'Profile'),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final roomsBadgeCount = context.watch<CoachingProvider>().totalPendingInboxCount;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: IndexedStack(
@@ -54,10 +58,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
           child: Container(
             height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             decoration: BoxDecoration(
               color: const Color(0xFF0C1726),
               borderRadius: BorderRadius.circular(36),
@@ -70,67 +74,105 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 ),
               ],
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(_navItems.length, (index) {
-                final isSelected = _currentIndex == index;
-                final item = _navItems[index];
+              child: Row(
+                children: List.generate(_navItems.length, (index) {
+                  final isSelected = _currentIndex == index;
+                  final item = _navItems[index];
+                  final showBadge = index == 1 && !isSelected && roomsBadgeCount > 0;
 
-                return GestureDetector(
-                  onTap: () => setState(() => _currentIndex = index),
-                  behavior: HitTestBehavior.opaque,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isSelected ? 16 : 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isSelected ? AppColors.neonLimeCard : Colors.transparent,
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: isSelected
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                item.selectedIcon,
-                                color: AppColors.deepNavy,
-                                size: 22,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                item.label,
-                                style: const TextStyle(
-                                  color: AppColors.deepNavy,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                            ],
-                          )
-                        : Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Icon(
-                                item.icon,
-                                color: const Color(0xFF8E9BAE),
-                                size: 22,
-                              ),
-                              Opacity(
-                                opacity: 0.0,
-                                child: Text(
-                                  item.label,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ],
+                  return Expanded(
+                    flex: isSelected ? 13 : 9,
+                    child: Semantics(
+                      label: item.label,
+                      button: true,
+                      selected: isSelected,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _currentIndex = index),
+                        behavior: HitTestBehavior.opaque,
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isSelected ? 8 : 4,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected ? AppColors.neonLimeCard : Colors.transparent,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: isSelected
+                                ? FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          item.selectedIcon,
+                                          color: AppColors.deepNavy,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          item.label,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: const TextStyle(
+                                            color: AppColors.deepNavy,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : Stack(
+                                    clipBehavior: Clip.none,
+                                    alignment: Alignment.center,
+                                    children: [
+                                      Icon(
+                                        item.icon,
+                                        color: const Color(0xFFC8D4E6),
+                                        size: 21,
+                                      ),
+                                      if (showBadge)
+                                        const Positioned(
+                                          right: -3,
+                                          top: -3,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primaryGreen,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: SizedBox(width: 7, height: 7),
+                                          ),
+                                        ),
+                                      Positioned.fill(
+                                        child: Center(
+                                          child: ExcludeSemantics(
+                                            child: Opacity(
+                                              opacity: 0.0,
+                                              child: Text(
+                                                item.label,
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: const TextStyle(fontSize: 1),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                           ),
-                  ),
-                );
-              }),
-            ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
           ),
         ),
       ),

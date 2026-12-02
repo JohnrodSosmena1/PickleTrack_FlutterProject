@@ -24,7 +24,7 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
   final _scheduleController = TextEditingController();
   final _messageController = TextEditingController();
 
-  String _selectedSkillLevel = 'Intermediate (3.0)';
+  String _selectedSkillLevel = 'Intermediate (3.0 - 3.5)';
   bool _isSubmitting = false;
 
   final List<String> _skillLevels = [
@@ -38,13 +38,15 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
   void initState() {
     super.initState();
     if (widget.session != null) {
-      _selectedSkillLevel = '${widget.session!.skillLevel} (Session)';
-      if (!_skillLevels.contains(_selectedSkillLevel)) {
-        _skillLevels.insert(0, _selectedSkillLevel);
+      final sessionLevel = '${widget.session!.skillLevel} (Session)';
+      if (!_skillLevels.contains(sessionLevel)) {
+        _skillLevels.insert(0, sessionLevel);
       }
+      _selectedSkillLevel = sessionLevel;
       _scheduleController.text =
           '${widget.session!.dateTime.day}/${widget.session!.dateTime.month} at ${widget.session!.venue}';
     } else if (widget.coach != null) {
+      _selectedSkillLevel = 'Intermediate (3.0 - 3.5)';
       _scheduleController.text = 'Weekdays Evening or Weekends';
     }
   }
@@ -202,7 +204,7 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                               ? '₱${widget.coach!.hourlyRate.toInt()}/hr · Status will be Pending until accepted'
                               : '₱${widget.session!.price.toInt()} · ${widget.session!.slotsLeft} slots remaining',
                           style: const TextStyle(
-                            color: Color(0xFF9AA8BF),
+                            color: Color(0xFFC8D4E6),
                             fontSize: 12,
                           ),
                         ),
@@ -232,12 +234,14 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
-                    value: _selectedSkillLevel,
+                    value: _skillLevels.contains(_selectedSkillLevel)
+                        ? _selectedSkillLevel
+                        : _skillLevels.first,
                     isExpanded: true,
                     dropdownColor: const Color(0xFF0E1A2E),
                     icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.primaryGreen),
                     style: const TextStyle(color: Colors.white, fontSize: 14),
-                    items: _skillLevels.map((lvl) {
+                    items: _skillLevels.toSet().map((lvl) {
                       return DropdownMenuItem<String>(
                         value: lvl,
                         child: Text(lvl),
@@ -250,6 +254,34 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                 ),
               ),
               const SizedBox(height: 16),
+
+              if (widget.coach != null && widget.coach!.availableSchedule.isNotEmpty) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryGreen.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.event_available_rounded, color: AppColors.primaryGreen, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Coach Availability: ${widget.coach!.availableSchedule}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               // Preferred Schedule Field
               const Text(
@@ -269,7 +301,7 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                   hintStyle: const TextStyle(color: Color(0xFF5A6F8C), fontSize: 13),
                   filled: true,
                   fillColor: const Color(0xFF101E33),
-                  prefixIcon: const Icon(Icons.schedule_rounded, color: Color(0xFF9AA8BF), size: 18),
+                  prefixIcon: const Icon(Icons.schedule_rounded, color: Color(0xFFC8D4E6), size: 18),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -290,6 +322,17 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                   }
                   return null;
                 },
+              ),
+              const SizedBox(height: 8),
+              // Quick Schedule suggestion chips
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _buildScheduleSuggestionChip('Weekday Mornings (8-10 AM)'),
+                  _buildScheduleSuggestionChip('Weekday Evenings (5-7 PM)'),
+                  _buildScheduleSuggestionChip('Weekend Mornings (8-11 AM)'),
+                ],
               ),
               const SizedBox(height: 16),
 
@@ -358,6 +401,32 @@ class _RequestCoachingSheetState extends State<RequestCoachingSheet> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScheduleSuggestionChip(String text) {
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _scheduleController.text = text;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xFF13283E),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFF1E3A5A)),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Color(0xFFC8D4E6),
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),

@@ -76,26 +76,53 @@ class CoachCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            coach.displayName,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  coach.displayName,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryGreen.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.3)),
+                                ),
+                                child: const Text(
+                                  'PPR / IPTPA',
+                                  style: TextStyle(
+                                    color: AppColors.primaryGreen,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 3),
                           Row(
                             children: [
                               const Icon(Icons.location_on_rounded, size: 13, color: AppColors.primaryGreen),
                               const SizedBox(width: 3),
-                              Text(
-                                '${coach.city} · ${coach.yearsExperience} yrs exp',
-                                style: const TextStyle(
-                                  color: Color(0xFF9AA8BF),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
+                              Expanded(
+                                child: Text(
+                                  '${coach.city} · ${coach.yearsExperience} yrs exp',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFC8D4E6),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -118,7 +145,7 @@ class CoachCard extends StatelessWidget {
                         const Text(
                           '/ hr',
                           style: TextStyle(
-                            color: Color(0xFF9AA8BF),
+                            color: Color(0xFFC8D4E6),
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
@@ -153,9 +180,40 @@ class CoachCard extends StatelessWidget {
                     ...coach.specialties.take(2).map((s) => _buildTag(s)),
                   ],
                 ),
+                const SizedBox(height: 12),
+
+                // Availability & Teaching Schedule
+                if (coach.availableSchedule.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF13283E).withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF1D3552)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_month_outlined, size: 14, color: AppColors.primaryGreen),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            coach.availableSchedule,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFCBD5E1),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 14),
 
-                // Buttons: View Profile & Request Coaching
+                // Buttons: View Profile & Enquire
                 Row(
                   children: [
                     Expanded(
@@ -181,7 +239,7 @@ class CoachCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: ElevatedButton(
+                      child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size(0, 44),
                           backgroundColor: AppColors.neonLimeCard,
@@ -197,8 +255,9 @@ class CoachCard extends StatelessWidget {
                             builder: (_) => RequestCoachingSheet(coach: coach),
                           );
                         },
-                        child: const Text(
-                          'Request Coaching',
+                        icon: const Icon(Icons.mail_outline_rounded, size: 16),
+                        label: const Text(
+                          'Enquire',
                           style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
                         ),
                       ),
@@ -229,7 +288,7 @@ class CoachCard extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          color: isLevel ? AppColors.primaryGreen : const Color(0xFF9AA8BF),
+          color: isLevel ? AppColors.primaryGreen : const Color(0xFFC8D4E6),
           fontSize: 11,
           fontWeight: isLevel ? FontWeight.w700 : FontWeight.w600,
         ),

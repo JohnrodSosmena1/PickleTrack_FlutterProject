@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/date_formatter.dart';
@@ -7,8 +8,11 @@ import '../../core/widgets/custom_button.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../models/coaching_room.dart';
 import '../../models/coaching_request.dart';
+import '../../models/coaching_session_listing.dart';
 import '../../providers/coaching_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../explore/widgets/manage_clinic_modal.dart';
+import '../explore/widgets/host_session_modal.dart';
 import '../shared/coaching_room_details_screen.dart';
 import 'create_room_screen.dart';
 
@@ -33,15 +37,16 @@ class _RoomsScreenState extends State<RoomsScreen> {
     final pendingCoachReqs = coaching.pendingCoachRequests;
     final playerReqs = coaching.playerRequests;
     final requests = isCoach ? pendingCoachReqs : playerReqs;
+    final hostedClinics = isCoach ? coaching.myHostedSessions : <CoachingSessionListing>[];
 
     return Scaffold(
       backgroundColor: const Color(0xFF070E1A),
       appBar: AppBar(
         backgroundColor: const Color(0xFF070E1A),
         elevation: 0,
-        title: const Text(
-          'My Coaching Rooms',
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: Colors.white),
+        title: Text(
+          isCoach ? 'Player Roster' : 'My Programs',
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: Colors.white),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -49,19 +54,55 @@ class _RoomsScreenState extends State<RoomsScreen> {
         foregroundColor: AppColors.deepNavy,
         elevation: 4,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        icon: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.deepNavy),
-        label: const Text(
-          'Invite / New Room',
-          style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.deepNavy),
+        icon: Icon(
+          isCoach ? Icons.add_circle_outline_rounded : Icons.group_add_rounded,
+          color: AppColors.deepNavy,
+        ),
+        label: Text(
+          isCoach ? '+ Add Student / Program' : 'Invite / New Program',
+          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.deepNavy),
         ),
         onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
-          );
+          if (isCoach) {
+            _showAddProgramOptions(context);
+          } else {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
+            );
+          }
         },
       ),
       body: Column(
         children: [
+          // For Coaches: Quick Roster Metrics Ticker
+          if (isCoach) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  _buildMetricChip(
+                    icon: Icons.people_alt_rounded,
+                    label: '${activeRooms.length} Active Students',
+                    color: AppColors.primaryGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  _buildMetricChip(
+                    icon: Icons.groups_rounded,
+                    label: '${hostedClinics.length} Hosted Clinic${hostedClinics.length == 1 ? '' : 's'}',
+                    color: const Color(0xFF60A5FA),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildMetricChip(
+                    icon: Icons.mark_email_unread_rounded,
+                    label: '${pendingCoachReqs.length} Inquiries',
+                    color: pendingCoachReqs.isNotEmpty ? const Color(0xFFFBBF24) : const Color(0xFFC8D4E6),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+
           // Segmented Tabs: Active | Past | Requests
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -75,10 +116,13 @@ class _RoomsScreenState extends State<RoomsScreen> {
               ),
               child: Row(
                 children: [
-                  _buildTabButton('Active (${activeRooms.length})', 0),
+                  _buildTabButton(
+                    isCoach ? 'Students (${activeRooms.length})' : 'Active (${activeRooms.length})',
+                    0,
+                  ),
                   _buildTabButton('Past (${pastRooms.length})', 1),
                   _buildTabButton(
-                    'Requests (${requests.length})',
+                    isCoach ? 'Inquiries (${requests.length})' : 'Requests (${requests.length})',
                     2,
                     hasAlert: isCoach && pendingCoachReqs.isNotEmpty,
                   ),
@@ -91,9 +135,9 @@ class _RoomsScreenState extends State<RoomsScreen> {
           // Main Tab Content
           Expanded(
             child: _selectedTab == 0
-                ? _buildActiveRoomsTab(activeRooms, isCoach, pendingCoachReqs)
+                ? _buildActiveRoomsTab(activeRooms, isCoach, pendingCoachReqs, hostedClinics)
                 : _selectedTab == 1
-                    ? _buildPastRoomsTab(pastRooms)
+                    ? _buildPastRoomsTab(pastRooms, isCoach)
                     : _buildRequestsTab(requests, isCoach),
           ),
         ],
@@ -108,6 +152,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
       child: GestureDetector(
         onTap: () => setState(() => _selectedTab = index),
         child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: isSelected ? AppColors.neonLimeCard : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
@@ -116,12 +161,19 @@ class _RoomsScreenState extends State<RoomsScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                  fontSize: 12,
-                  color: isSelected ? const Color(0xFF070E1A) : const Color(0xFF9AA8BF),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+                      fontSize: 12,
+                      color: isSelected ? const Color(0xFF070E1A) : const Color(0xFFC8D4E6),
+                    ),
+                  ),
                 ),
               ),
               if (hasAlert && !isSelected) ...[
@@ -142,21 +194,64 @@ class _RoomsScreenState extends State<RoomsScreen> {
     );
   }
 
+  Widget _buildMetricChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E1A2E),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF1B2B45)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildActiveRoomsTab(
     List<CoachingRoom> activeRooms,
     bool isCoach,
     List<CoachingRequest> pendingCoachReqs,
+    List<CoachingSessionListing> hostedClinics,
   ) {
-    if (activeRooms.isEmpty && (!isCoach || pendingCoachReqs.isEmpty)) {
+    final hasNoContent = activeRooms.isEmpty && hostedClinics.isEmpty;
+    if (hasNoContent && (!isCoach || pendingCoachReqs.isEmpty)) {
       return EmptyState(
         icon: Icons.meeting_room_outlined,
-        title: 'No Active Rooms',
-        description: 'Invite a player or coach, or explore coaches to create your first Coaching Room.',
-        buttonText: 'Create Room / Invite',
+        title: isCoach ? 'No Active Students or Clinics' : 'No Active Programs',
+        description: isCoach
+            ? 'When you accept player requests or host group clinics, they will appear here.'
+            : 'Invite a coach or explore coaches to begin your first training program.',
+        buttonText: isCoach ? 'Add Student / Clinic' : 'Create Program / Invite',
         onButtonPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
-          );
+          if (isCoach) {
+            _showAddProgramOptions(context);
+          } else {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
+            );
+          }
         },
       );
     }
@@ -196,7 +291,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
                       const SizedBox(height: 2),
                       const Text(
                         'Players want to start coaching programs with you.',
-                        style: TextStyle(color: Color(0xFF9AA8BF), fontSize: 12),
+                        style: TextStyle(color: Color(0xFFC8D4E6), fontSize: 12),
                       ),
                     ],
                   ),
@@ -210,20 +305,86 @@ class _RoomsScreenState extends State<RoomsScreen> {
           ),
         ],
 
-        ...activeRooms.map((room) => Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _buildRoomCard(room),
-            )),
+        // 1-on-1 Student Programs Section
+        if (activeRooms.isNotEmpty) ...[
+          if (isCoach) ...[
+            const Padding(
+              padding: EdgeInsets.only(top: 2, bottom: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.person_outline_rounded, size: 16, color: AppColors.primaryGreen),
+                  SizedBox(width: 6),
+                  Text(
+                    '1-on-1 Student Programs',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          ...activeRooms.map((room) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _buildRoomCard(room, isCoach),
+              )),
+        ],
+
+        // Hosted Clinics & Group Programs (For Coaches)
+        if (isCoach && hostedClinics.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.groups_rounded, size: 18, color: AppColors.primaryGreen),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Hosted Clinics & Masterclasses (${hostedClinics.length})',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton.icon(
+                  onPressed: () => HostSessionModal.show(context),
+                  icon: const Icon(Icons.add_rounded, size: 14, color: AppColors.primaryGreen),
+                  label: const Text(
+                    '+ Host',
+                    style: TextStyle(
+                      color: AppColors.primaryGreen,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...hostedClinics.map((clinic) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _buildHostedClinicCard(clinic),
+              )),
+        ],
       ],
     );
   }
 
-  Widget _buildPastRoomsTab(List<CoachingRoom> pastRooms) {
+  Widget _buildPastRoomsTab(List<CoachingRoom> pastRooms, bool isCoach) {
     if (pastRooms.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.archive_outlined,
-        title: 'No Past Rooms',
-        description: 'Completed training programs and archived rooms will appear here.',
+        title: isCoach ? 'No Archived Students' : 'No Past Programs',
+        description: isCoach
+            ? 'Completed student training programs will appear here.'
+            : 'Completed and archived coaching programs will appear here.',
       );
     }
 
@@ -233,7 +394,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
       itemBuilder: (context, index) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 14),
-          child: _buildRoomCard(pastRooms[index]),
+          child: _buildRoomCard(pastRooms[index], isCoach),
         );
       },
     );
@@ -316,12 +477,12 @@ class _RoomsScreenState extends State<RoomsScreen> {
           // Schedule & Skill
           Row(
             children: [
-              const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFF9AA8BF)),
+              const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFC8D4E6)),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   'Schedule: ${req.preferredSchedule} · ${req.skillLevel}',
-                  style: const TextStyle(color: Color(0xFF9AA8BF), fontSize: 12),
+                  style: const TextStyle(color: Color(0xFFC8D4E6), fontSize: 12),
                 ),
               ),
             ],
@@ -415,8 +576,8 @@ class _RoomsScreenState extends State<RoomsScreen> {
                   foregroundColor: const Color(0xFF070E1A),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                icon: const Icon(Icons.meeting_room_rounded, size: 16),
-                label: const Text('Open Coaching Room', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                icon: const Icon(Icons.school_rounded, size: 16),
+                label: const Text('Open Training Program', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                 onPressed: () => setState(() => _selectedTab = 0),
               ),
             ),
@@ -463,7 +624,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
     );
   }
 
-  Widget _buildRoomCard(CoachingRoom room) {
+  Widget _buildRoomCard(CoachingRoom room, bool isCoach) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0E1A2E),
@@ -539,13 +700,32 @@ class _RoomsScreenState extends State<RoomsScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '${room.playerName}  •  ${room.coachName}',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isCoach
+                            ? 'Student: ${room.playerName}'
+                            : 'Coach: ${room.coachName}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      if (room.mainGoal.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          room.mainGoal,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -555,29 +735,41 @@ class _RoomsScreenState extends State<RoomsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.calendar_today_outlined, size: 14, color: AppColors.textTertiary),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${DateFormatter.formatShort(room.startDate)} – ${DateFormatter.formatShort(room.plannedEndDate)}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF13283E),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF1B2B45)),
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today_outlined, size: 14, color: AppColors.textTertiary),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${DateFormatter.formatShort(room.startDate)} – ${DateFormatter.formatShort(room.plannedEndDate)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ),
+                    ],
                   ),
-                  child: Text(
-                    '${room.totalSessions} Sessions',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryGreen,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF13283E),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF1B2B45)),
+                      ),
+                      child: Text(
+                        '${room.totalSessions} Sessions',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryGreen,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -586,7 +778,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
             const SizedBox(height: 16),
 
             CustomButton(
-              text: 'Open Room',
+              text: isCoach ? 'Manage Student' : 'Open Program',
               icon: Icons.arrow_forward,
               height: 40,
               borderRadius: 14,
@@ -599,6 +791,248 @@ class _RoomsScreenState extends State<RoomsScreen> {
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHostedClinicCard(CoachingSessionListing session) {
+    final dateStr = DateFormat('EEE, MMM d · h:mm a').format(session.dateTime);
+    final capacityFraction = session.totalSlots > 0 ? (session.bookedSlots / session.totalSlots).clamp(0.0, 1.0) : 0.0;
+    final totalRevenue = (session.bookedSlots * session.price).toInt();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1A2E),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF1B2B45), width: 1.2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF102818),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.4)),
+                      ),
+                      child: const Text(
+                        'HOSTED CLINIC',
+                        style: TextStyle(
+                          color: AppColors.primaryGreen,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF14243A),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF223552)),
+                      ),
+                      child: Text(
+                        session.skillLevel,
+                        style: const TextStyle(
+                          color: Color(0xFFC8D4E6),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '₱${session.price.toInt()} / slot',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              session.title,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 14, color: AppColors.primaryGreen),
+                const SizedBox(width: 4),
+                Text(
+                  '${session.venue} (${session.city})',
+                  style: const TextStyle(color: Color(0xFFC8D4E6), fontSize: 12.5),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.primaryGreen),
+                const SizedBox(width: 5),
+                Text(
+                  dateStr,
+                  style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${session.bookedSlots} of ${session.totalSlots} players enrolled',
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  'Booked: ₱$totalRevenue',
+                  style: const TextStyle(color: AppColors.primaryGreen, fontSize: 12.5, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: capacityFraction,
+                minHeight: 5,
+                backgroundColor: const Color(0xFF1B2C42),
+                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primaryGreen),
+              ),
+            ),
+            const SizedBox(height: 16),
+            CustomButton(
+              text: 'Manage Clinic & Enrolled Players',
+              icon: Icons.people_alt_rounded,
+              borderRadius: 30,
+              onPressed: () => ManageClinicModal.show(context, session: session),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddProgramOptions(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0C1726),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2A3D58),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Create Coaching Program',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Select the format of training you want to create:',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                contentPadding: const EdgeInsets.all(12),
+                tileColor: const Color(0xFF0E1A2E),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFF1B2C42)),
+                ),
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryGreen.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.primaryGreen, size: 22),
+                ),
+                title: const Text(
+                  '1-on-1 Student Program',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5),
+                ),
+                subtitle: const Text(
+                  'Customized developmental program with quantitative skill evaluation.',
+                  style: TextStyle(color: Color(0xFFC8D4E6), fontSize: 12),
+                ),
+                trailing: const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.textSecondary, size: 14),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CreateRoomScreen()),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: const EdgeInsets.all(12),
+                tileColor: const Color(0xFF0E1A2E),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFF1B2C42)),
+                ),
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF60A5FA).withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.groups_rounded, color: Color(0xFF60A5FA), size: 22),
+                ),
+                title: const Text(
+                  'Host Group Clinic / Masterclass',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5),
+                ),
+                subtitle: const Text(
+                  'Open enrollment session at a court venue with participant slots and ticket pricing.',
+                  style: TextStyle(color: Color(0xFFC8D4E6), fontSize: 12),
+                ),
+                trailing: const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.textSecondary, size: 14),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  HostSessionModal.show(context);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

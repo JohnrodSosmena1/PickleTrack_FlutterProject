@@ -37,8 +37,8 @@ class AppColors {
 
   // Text colors
   static const Color textPrimary = Color(0xFFFFFFFF); // High contrast white
-  static const Color textSecondary = Color(0xFF94A3B8); // Muted slate gray
-  static const Color textTertiary = Color(0xFF64748B); // Slate-500
+  static const Color textSecondary = Color(0xFFD6E0EC); // High-contrast off-white slate
+  static const Color textTertiary = Color(0xFFB3C1D4); // Crisp WCAG-compliant slate
   static const Color textOnDark = Color(0xFFFFFFFF);
   static const Color textOnPrimary = Color(0xFF070E1A); // Dark navy text on neon green buttons
   static const Color textOnNeon = Color(0xFF070E1A);

@@ -14,7 +14,6 @@ class TrainingProgramScreen extends StatelessWidget {
 
   void _showAssignDrillDialog(BuildContext context, Drill drill) {
     final repsController = TextEditingController(text: '${drill.recommendedRepetitions}');
-    final accuracyController = TextEditingController(text: '70');
     final weekController = TextEditingController(text: '1');
     final notesController = TextEditingController();
 
@@ -41,12 +40,6 @@ class TrainingProgramScreen extends StatelessWidget {
                 controller: repsController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Target Repetitions', hintText: '20'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: accuracyController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Target Accuracy (%)', hintText: '70'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -77,7 +70,6 @@ class TrainingProgramScreen extends StatelessWidget {
                   drill: drill,
                   weekNumber: int.tryParse(weekController.text) ?? 1,
                   targetRepetitions: int.tryParse(repsController.text) ?? 20,
-                  targetAccuracy: double.tryParse(accuracyController.text) ?? 70.0,
                   instructions: notesController.text.trim(),
                 );
               }
@@ -259,7 +251,7 @@ class TrainingProgramScreen extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        '${assign.targetRepetitions} reps (target: ${assign.targetAccuracy.toInt()}%)',
+                        '${assign.targetRepetitions} reps • ${assign.statusLabel}',
                         style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                       ),
                       trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.textTertiary),
