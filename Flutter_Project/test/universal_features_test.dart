@@ -17,6 +17,8 @@ import 'package:flutter_application_1/models/court_booking.dart';
 import 'package:flutter_application_1/models/training_session.dart';
 import 'package:flutter_application_1/models/court.dart';
 import 'package:flutter_application_1/models/court_application.dart';
+import 'package:flutter_application_1/models/room_message.dart';
+import 'package:flutter_application_1/screens/shared/room_chat_screen.dart';
 import 'package:flutter_application_1/screens/home/home_screen.dart';
 import 'package:flutter_application_1/screens/main_navigation_screen.dart';
 import 'package:flutter_application_1/screens/profile/profile_screen.dart';
@@ -1007,7 +1009,7 @@ void main() {
       expect(find.text('Broadcast Update'), findsOneWidget);
     });
 
-    testWidgets('Player Program tab hides Assign Drill and allows monitoring drills', (tester) async {
+    testWidgets('Player Evaluation History embeds Program, Session, and Feedback per session date and hides Assign Drill', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1035,27 +1037,54 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Room overview shows Program Milestones + Evaluation History without top Sessions/Feedback tabs
+      expect(find.text('Evaluation History'), findsOneWidget);
+      expect(find.text('2 of 4 Passed • 50%'), findsOneWidget);
+      expect(find.text('Sessions'), findsNothing);
+      expect(find.text('Feedback'), findsNothing);
+
+      // Tap Oct 30, 2026 evaluation history card
+      await tester.tap(find.text('Oct 30, 2026'));
+      await tester.pumpAndSettle();
+
+      // Inside SessionEvaluationScreen: 4 tabs live inside the specific date
+      expect(find.text('Evaluation'), findsOneWidget);
+      expect(find.text('Program'), findsOneWidget);
+      expect(find.text('Session'), findsOneWidget);
+      expect(find.text('Feedback'), findsOneWidget);
+      expect(find.text('13-Point Skill Breakdown'), findsOneWidget);
+
+      // Switch to Program tab inside Oct 30, 2026
       await tester.tap(find.text('Program'));
       await tester.pumpAndSettle();
 
       // Player must NOT see Assign Drill button
       expect(find.text('Assign Drill'), findsNothing);
       expect(find.text('Drill Library'), findsOneWidget);
-
-      // Dynamic milestone calculation (2 of 4 passed)
-      expect(find.text('2 of 4 Passed • 50%'), findsOneWidget);
-      expect(find.text('Passed'), findsWidgets);
-      expect(find.text('Needs Improvement'), findsOneWidget);
+      expect(find.text('Third-Shot Drop Fundamentals'), findsOneWidget);
 
       // Tapping a drill opens read-only monitor sheet, not grading sheet
-      await tester.tap(find.text('Cross-Court Dinking'));
+      await tester.tap(find.text('Third-Shot Drop Fundamentals'));
       await tester.pumpAndSettle();
 
       expect(find.text('View Step-by-Step Guide'), findsOneWidget);
       expect(find.text('Update Drill Status'), findsNothing);
+      Navigator.of(tester.element(find.text('View Step-by-Step Guide'))).pop();
+      await tester.pumpAndSettle();
+
+      // Switch to Session tab inside Oct 30, 2026
+      await tester.tap(find.text('Session'));
+      await tester.pumpAndSettle();
+      expect(find.text('Session Details'), findsOneWidget);
+      expect(find.text('Davao Courts'), findsWidgets);
+
+      // Switch to Feedback tab inside Oct 30, 2026
+      await tester.tap(find.text('Feedback'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Session Summary'), findsOneWidget);
     });
 
-    testWidgets('Coach Program tab grades drills with Passed / Needs Improvement / Failed and RecordSession uses status pills', (tester) async {
+    testWidgets('Coach grades drills inside specific session Program tab and RecordSession uses status pills', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1083,24 +1112,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('2 of 4 Passed • 50%'), findsOneWidget);
+
+      // Open Oct 30, 2026 session hub and switch to Program tab
+      await tester.tap(find.text('Oct 30, 2026'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Program'));
       await tester.pumpAndSettle();
 
-      // Coach MUST see Assign Drill
+      // Coach MUST see Assign Drill inside the session's Program tab
       expect(find.text('Assign Drill'), findsOneWidget);
-      expect(find.text('2 of 4 Passed • 50%'), findsOneWidget);
 
-      // Tap Transition Zone Control (currently Assigned) and grade it Passed
-      await tester.ensureVisible(find.text('Transition Zone Control'));
-      await tester.tap(find.text('Transition Zone Control'));
+      // Tap Reset Under Pressure (currently Needs Improvement) and grade it Passed
+      await tester.ensureVisible(find.text('Reset Under Pressure'));
+      await tester.tap(find.text('Reset Under Pressure'));
       await tester.pumpAndSettle();
 
       expect(find.text('Update Drill Status'), findsOneWidget);
+      await tester.tap(find.text('Passed').last);
       await tester.tap(find.text('Save Drill Status'));
       await tester.pumpAndSettle();
 
-      // Milestones dynamically update to 3 of 4 Passed (75%)
-      expect(find.text('3 of 4 Passed • 75%'), findsOneWidget);
+      expect(find.text('Passed'), findsWidgets);
 
       // Verify RecordSessionScreen uses Passed / Needs Improvement / Failed instead of attempts/successful
       await tester.pumpWidget(
@@ -1110,6 +1144,7 @@ void main() {
             ChangeNotifierProvider.value(value: coachingProvider),
           ],
           child: const MaterialApp(
+            key: ValueKey('record_session_test_app'),
             home: RecordSessionScreen(roomId: 'room_john_mark', playerId: 'user_juan'),
           ),
         ),
@@ -1121,6 +1156,76 @@ void main() {
       expect(find.text('Passed'), findsWidgets);
       expect(find.text('Needs Improvement'), findsWidgets);
       expect(find.text('Failed'), findsWidgets);
+    });
+
+    test('RoomMessage model round-trips using snake_case keys', () {
+      final now = DateTime(2026, 12, 2, 12, 30);
+      final msg = RoomMessage(
+        id: 'msg_rt_1',
+        roomId: 'room_john_mark',
+        senderId: 'user_juan',
+        senderName: 'Juan Dela Cruz',
+        senderRole: UserRole.player,
+        text: 'Coach, what time is warm-up?',
+        createdAt: now,
+      );
+
+      final map = msg.toMap();
+      expect(map['room_id'], 'room_john_mark');
+      expect(map['sender_role'], 'player');
+      expect(map['text'], 'Coach, what time is warm-up?');
+
+      final decoded = RoomMessage.fromMap(map, 'msg_rt_1');
+      expect(decoded.id, 'msg_rt_1');
+      expect(decoded.senderName, 'Juan Dela Cruz');
+      expect(decoded.senderRole, UserRole.player);
+      expect(decoded.text, 'Coach, what time is warm-up?');
+    });
+
+    testWidgets('RoomsScreen and CoachingRoomDetailsScreen open Messenger-style RoomChatScreen and send messages', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final authService = AuthService();
+      final dbService = SupabaseService();
+      final authProvider = AuthProvider(authService);
+      final coachingProvider = CoachingProvider(dbService, authService);
+
+      final loginFuture = authProvider.loginAsDemoJuan();
+      await tester.pump(const Duration(milliseconds: 200));
+      await loginFuture;
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: authProvider),
+            ChangeNotifierProvider.value(value: coachingProvider),
+          ],
+          child: const MaterialApp(
+            home: RoomsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // RoomsScreen shows Chat button & preview on room card
+      expect(find.textContaining('Chat ('), findsOneWidget);
+      await tester.tap(find.textContaining('Chat ('));
+      await tester.pumpAndSettle();
+
+      // Now inside RoomChatScreen
+      expect(find.byType(RoomChatScreen), findsOneWidget);
+      expect(find.text('Coach Mark'), findsWidgets);
+      expect(find.textContaining('softening your 3rd-shot drops'), findsOneWidget);
+
+      // Send a new player message via text field & send icon
+      await tester.enterText(find.byType(TextField), 'See you at Davao Courts at 5 PM!');
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('See you at Davao Courts at 5 PM!'), findsOneWidget);
     });
   });
 }

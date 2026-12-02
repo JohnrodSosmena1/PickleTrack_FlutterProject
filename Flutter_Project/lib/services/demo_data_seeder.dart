@@ -16,6 +16,7 @@ import '../models/coaching_session_listing.dart';
 import '../models/coaching_request.dart';
 import '../models/match_record.dart';
 import '../models/open_play_session.dart';
+import '../models/room_message.dart';
 import '../core/constants/app_constants.dart';
 
 class DemoDataSeeder {
@@ -453,6 +454,7 @@ class DemoDataSeeder {
         targetSuccessfulAttempts: 14,
         targetAccuracy: 70.0,
         weekNumber: 1,
+        scheduledDate: DateTime(2026, 10, 23, 17, 0),
         instructions: 'Focus on staying behind kitchen line and keeping paddle face open.',
         coachNotes: 'Watch footwork when reaching to the backhand side.',
         status: 'passed',
@@ -468,6 +470,7 @@ class DemoDataSeeder {
         targetSuccessfulAttempts: 9,
         targetAccuracy: 60.0,
         weekNumber: 1,
+        scheduledDate: DateTime(2026, 10, 30, 17, 0),
         instructions: 'Drop balls from baseline into target hoops.',
         coachNotes: 'Lift with shoulders, don’t swat.',
         status: 'passed',
@@ -483,6 +486,7 @@ class DemoDataSeeder {
         targetSuccessfulAttempts: 15,
         targetAccuracy: 75.0,
         weekNumber: 2,
+        scheduledDate: DateTime(2026, 10, 30, 17, 0),
         instructions: 'Neutralize hard coach feeds from midcourt.',
         coachNotes: 'Keep grip loose to absorb pace.',
         status: 'needs_improvement',
@@ -498,6 +502,7 @@ class DemoDataSeeder {
         targetSuccessfulAttempts: 12,
         targetAccuracy: 80.0,
         weekNumber: 2,
+        scheduledDate: _daysFromNowAt(1, 17, 0),
         instructions: 'Move baseline to kitchen with 2 drop-and-step stops.',
         coachNotes: 'Never hit on the run.',
         status: 'assigned',
@@ -608,7 +613,7 @@ class DemoDataSeeder {
       DrillResult(
         id: 'res_3',
         roomId: 'room_john_mark',
-        sessionId: 'session_oct30',
+        sessionId: 'session_oct23',
         drillId: 'drill_5',
         drillName: 'Volley',
         assignmentId: null,
@@ -618,7 +623,7 @@ class DemoDataSeeder {
         status: 'needs_improvement',
         notes: 'Quick hand speed, keep paddle up between reps.',
         recordedBy: 'Coach Mark',
-        createdAt: DateTime(2026, 10, 25, 18, 25),
+        createdAt: DateTime(2026, 10, 23, 18, 25),
       ),
     ];
   }
@@ -631,9 +636,9 @@ class DemoDataSeeder {
         coachId: 'coach_mark',
         coachName: 'Coach Mark',
         playerId: 'user_juan',
-        sessionId: 'session_1',
-        message: 'Great progress today, John! Your third-shot drop is much softer and has the right apex height.',
-        createdAt: DateTime(2026, 10, 20),
+        sessionId: 'session_oct30',
+        message: 'Great progress today, Juan! Your third-shot drop is much softer and has the right apex height.',
+        createdAt: DateTime(2026, 10, 30, 18, 15),
       ),
       CoachFeedback(
         id: 'fb_2',
@@ -641,8 +646,19 @@ class DemoDataSeeder {
         coachId: 'coach_mark',
         coachName: 'Coach Mark',
         playerId: 'user_juan',
+        sessionId: 'session_oct23',
         message: 'Remember to pause before making the transition drop rather than hitting while running forward.',
-        createdAt: DateTime(2026, 10, 23),
+        createdAt: DateTime(2026, 10, 23, 18, 15),
+      ),
+      CoachFeedback(
+        id: 'fb_3',
+        roomId: 'room_john_mark',
+        coachId: 'coach_mark',
+        coachName: 'Coach Mark',
+        playerId: 'user_juan',
+        sessionId: 'session_oct16',
+        message: 'Strong energy in your initial court session. Ready for your Week 1 skill baseline next session!',
+        createdAt: DateTime(2026, 10, 16, 18, 10),
       ),
     ];
   }
@@ -1076,6 +1092,52 @@ class DemoDataSeeder {
         status: 'confirmed',
         notes: 'Indoor court reservation • Court 2',
         createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ];
+  }
+
+  static List<RoomMessage> getSeedRoomMessages() {
+    final now = DateTime.now();
+    return [
+      RoomMessage(
+        id: 'msg_1',
+        roomId: 'room_john_mark',
+        senderId: 'coach_mark',
+        senderName: 'Coach Mark',
+        senderRole: UserRole.coach,
+        text:
+            'Hey Juan! Great energy in our last session. Keep focusing on softening your 3rd-shot drops into the kitchen.',
+        createdAt: now.subtract(const Duration(days: 2, hours: 3)),
+      ),
+      RoomMessage(
+        id: 'msg_2',
+        roomId: 'room_john_mark',
+        senderId: 'user_juan',
+        senderName: 'Juan Dela Cruz',
+        senderRole: UserRole.player,
+        text:
+            'Thanks Coach! I practiced the Reset Under Pressure drill solo today and felt much calmer blocking drives.',
+        createdAt: now.subtract(const Duration(days: 2, hours: 2)),
+      ),
+      RoomMessage(
+        id: 'msg_3',
+        roomId: 'room_john_mark',
+        senderId: 'coach_mark',
+        senderName: 'Coach Mark',
+        senderRole: UserRole.coach,
+        text:
+            'Awesome! Let’s test that live at Davao Courts in our next session and work on transition zone footwork.',
+        createdAt: now.subtract(const Duration(hours: 5)),
+      ),
+      RoomMessage(
+        id: 'msg_4',
+        roomId: 'room_john_alex_past',
+        senderId: 'coach_alex_smith',
+        senderName: 'Coach Alex',
+        senderRole: UserRole.coach,
+        text:
+            'Congrats on finishing the Beginner Foundation program, Juan! Ready for intermediate tactics anytime.',
+        createdAt: DateTime(2026, 3, 30, 18, 0),
       ),
     ];
   }

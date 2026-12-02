@@ -20,6 +20,7 @@ import '../models/evaluation.dart';
 import '../models/invitation.dart';
 import '../models/match_record.dart';
 import '../models/open_play_session.dart';
+import '../models/room_message.dart';
 import '../models/training_program.dart';
 import '../models/training_session.dart';
 import 'auth_service.dart';
@@ -52,6 +53,7 @@ class SupabaseService {
   final List<OpenPlaySession> _openPlaySessions = [];
   final List<CourtBooking> _courtBookings = [];
   final List<CourtApplication> _courtApplications = [];
+  final List<RoomMessage> _roomMessages = [];
 
   final _roomsStream = StreamController<List<CoachingRoom>>.broadcast();
   final _invitationsStream = StreamController<List<Invitation>>.broadcast();
@@ -104,6 +106,7 @@ class SupabaseService {
     _matches.clear();
     _courtBookings.clear();
     _courtApplications.clear();
+    _roomMessages.clear();
   }
 
   void _clearAllLists() {
@@ -136,6 +139,7 @@ class SupabaseService {
     _matches.addAll(DemoDataSeeder.getSeedMatches());
     _openPlaySessions.addAll(DemoDataSeeder.getSeedOpenPlaySessions());
     _courtBookings.addAll(DemoDataSeeder.getSeedCourtBookings());
+    _roomMessages.addAll(DemoDataSeeder.getSeedRoomMessages());
     _emitStreams();
   }
 
@@ -381,6 +385,22 @@ class SupabaseService {
         debugPrint('Court bookings sync skipped (may not exist yet): $e');
       }
 
+      try {
+        final userRoomIds = _rooms.map((r) => r.id).toList();
+        if (userRoomIds.isNotEmpty) {
+          final msgData = await _client!
+              .from(AppConstants.tableRoomMessages)
+              .select()
+              .inFilter('room_id', userRoomIds)
+              .order('created_at', ascending: true);
+          _roomMessages.addAll(
+            msgData.map((r) => RoomMessage.fromMap(r, r['id']?.toString())),
+          );
+        }
+      } catch (e) {
+        debugPrint('Room messages sync skipped (may not exist yet): $e');
+      }
+
       _setupRealtimeSubscriptions();
       _emitStreams();
     } catch (e) {
@@ -419,7 +439,34 @@ class SupabaseService {
           table: AppConstants.tableCourtBookings,
           callback: _handleCourtBookingChange,
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableRoomMessages,
+          callback: _handleRoomMessageChange,
+        )
         .subscribe();
+  }
+
+  void _handleRoomMessageChange(PostgresChangePayload payload) {
+    if (_isDemoSession) return;
+    if (payload.eventType == PostgresChangeEvent.insert ||
+        payload.eventType == PostgresChangeEvent.update) {
+      final msg = RoomMessage.fromMap(payload.newRecord);
+      final idx = _roomMessages.indexWhere((m) => m.id == msg.id);
+      if (idx != -1) {
+        _roomMessages[idx] = msg;
+      } else {
+        _roomMessages.add(msg);
+      }
+      _emitSyncTick();
+    } else if (payload.eventType == PostgresChangeEvent.delete) {
+      final oldId = payload.oldRecord['id']?.toString();
+      if (oldId != null) {
+        _roomMessages.removeWhere((m) => m.id == oldId);
+        _emitSyncTick();
+      }
+    }
   }
 
   void _handleRequestChange(PostgresChangePayload payload) {
@@ -1093,6 +1140,31 @@ class SupabaseService {
         description: 'Added coaching feedback: "${feedback.message}"',
       ),
     );
+  }
+
+  // ===========================================================================
+  // ROOM CHAT MESSAGES (MESSENGER-STYLE 2-WAY INTERACTION)
+  // ===========================================================================
+
+  List<RoomMessage> getMessagesForRoom(String roomId) {
+    final list = _roomMessages.where((m) => m.roomId == roomId).toList();
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  Future<void> sendRoomMessage(RoomMessage message) async {
+    _roomMessages.add(message);
+    _emitSyncTick();
+
+    if (_canWriteToRemote) {
+      try {
+        await _client!
+            .from(AppConstants.tableRoomMessages)
+            .upsert(message.toMap());
+      } catch (e) {
+        debugPrint('Error saving room message to Supabase: $e');
+      }
+    }
   }
 
   // ===========================================================================

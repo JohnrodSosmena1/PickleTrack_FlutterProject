@@ -14,6 +14,7 @@ import '../../providers/auth_provider.dart';
 import '../explore/widgets/manage_clinic_modal.dart';
 import '../explore/widgets/host_session_modal.dart';
 import '../shared/coaching_room_details_screen.dart';
+import '../shared/room_chat_screen.dart';
 import 'create_room_screen.dart';
 
 class RoomsScreen extends StatefulWidget {
@@ -775,18 +776,128 @@ class _RoomsScreenState extends State<RoomsScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            CustomButton(
-              text: isCoach ? 'Manage Student' : 'Open Program',
-              icon: Icons.arrow_forward,
-              height: 40,
-              borderRadius: 14,
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => CoachingRoomDetailsScreen(roomId: room.id),
-                  ),
+            Builder(
+              builder: (context) {
+                final roomMessages =
+                    context.watch<CoachingProvider>().getMessagesForRoom(room.id);
+                final lastMsg =
+                    roomMessages.isNotEmpty ? roomMessages.last : null;
+
+                return Column(
+                  children: [
+                    if (lastMsg != null) ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => RoomChatScreen(roomId: room.id),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A1424),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF1B2C42)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.chat_bubble_rounded,
+                                size: 13,
+                                color: AppColors.primaryGreen,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${lastMsg.senderName}: ${lastMsg.text}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFC8D4E6),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(
+                              color: Color(0xFF223552),
+                              width: 1.2,
+                            ),
+                            backgroundColor: const Color(0xFF101E33),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => RoomChatScreen(roomId: room.id),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.chat_bubble_outline_rounded,
+                            size: 16,
+                            color: AppColors.primaryGreen,
+                          ),
+                          label: Text(
+                            roomMessages.isEmpty
+                                ? 'Chat'
+                                : 'Chat (${roomMessages.length})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: CustomButton(
+                            text: isCoach ? 'Manage Student' : 'Open Program',
+                            icon: Icons.arrow_forward,
+                            height: 40,
+                            borderRadius: 14,
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      CoachingRoomDetailsScreen(roomId: room.id),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 );
               },
             ),

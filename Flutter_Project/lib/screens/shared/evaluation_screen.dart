@@ -11,11 +11,15 @@ import '../../providers/auth_provider.dart';
 class EvaluationScreen extends StatefulWidget {
   final String roomId;
   final String playerId;
+  final String? sessionId;
+  final DateTime? sessionDate;
 
   const EvaluationScreen({
     super.key,
     required this.roomId,
     required this.playerId,
+    this.sessionId,
+    this.sessionDate,
   });
 
   @override
@@ -71,6 +75,8 @@ class _EvaluationScreenState extends State<EvaluationScreen> {
     await coaching.saveEvaluation(
       roomId: widget.roomId,
       playerId: widget.playerId,
+      sessionId: widget.sessionId,
+      evaluationDate: widget.sessionDate,
       skillRatings: _ratings,
       observations: observations,
       generalNotes: _generalNotesController.text.trim(),

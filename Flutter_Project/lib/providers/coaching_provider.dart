@@ -19,6 +19,7 @@ import '../models/evaluation.dart';
 import '../models/invitation.dart';
 import '../models/match_record.dart';
 import '../models/open_play_session.dart';
+import '../models/room_message.dart';
 import '../models/training_program.dart';
 import '../models/training_session.dart';
 import '../services/auth_service.dart';
@@ -230,6 +231,7 @@ class CoachingProvider extends ChangeNotifier {
     required String roomId,
     required String playerId,
     String? sessionId,
+    DateTime? evaluationDate,
     required Map<String, int> skillRatings,
     Map<String, String> observations = const {},
     String? generalNotes,
@@ -245,7 +247,7 @@ class CoachingProvider extends ChangeNotifier {
       playerId: playerId,
       sessionId: sessionId,
       evaluationType: evaluationType,
-      evaluationDate: DateTime.now(),
+      evaluationDate: evaluationDate ?? DateTime.now(),
       skillRatings: skillRatings,
       observations: observations,
       generalNotes: generalNotes,
@@ -347,6 +349,7 @@ class CoachingProvider extends ChangeNotifier {
     int targetSuccessfulAttempts = 14,
     double targetAccuracy = 70.0,
     int weekNumber = 1,
+    DateTime? scheduledDate,
     String? instructions,
     String? coachNotes,
   }) async {
@@ -361,7 +364,7 @@ class CoachingProvider extends ChangeNotifier {
       targetSuccessfulAttempts: targetSuccessfulAttempts,
       targetAccuracy: targetAccuracy,
       weekNumber: weekNumber,
-      scheduledDate: DateTime.now(),
+      scheduledDate: scheduledDate ?? DateTime.now(),
       instructions: instructions,
       coachNotes: coachNotes,
     );
@@ -572,6 +575,75 @@ class CoachingProvider extends ChangeNotifier {
   // ---------------------------------------------------------
   List<CoachFeedback> getFeedbackForRoom(String roomId) =>
       _databaseService.getFeedbackForRoom(roomId);
+
+  List<CoachFeedback> getFeedbackForSession(String roomId, String sessionId) =>
+      _databaseService
+          .getFeedbackForRoom(roomId)
+          .where((fb) => fb.sessionId == sessionId)
+          .toList();
+
+  // ---------------------------------------------------------
+  // ROOM CHAT (MESSENGER-STYLE 2-WAY INTERACTION)
+  // ---------------------------------------------------------
+  List<RoomMessage> getMessagesForRoom(String roomId) =>
+      _databaseService.getMessagesForRoom(roomId);
+
+  RoomMessage? getLastMessageForRoom(String roomId) {
+    final msgs = _databaseService.getMessagesForRoom(roomId);
+    return msgs.isNotEmpty ? msgs.last : null;
+  }
+
+  Future<void> sendRoomMessage({
+    required String roomId,
+    required String text,
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || _currentUser == null) return;
+
+    final message = RoomMessage(
+      id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+      roomId: roomId,
+      senderId: _currentUserId,
+      senderName: _currentUserName,
+      senderRole: _currentRole,
+      senderAvatarUrl: _currentUser?.profilePictureUrl,
+      text: trimmed,
+      createdAt: DateTime.now(),
+    );
+    await _databaseService.sendRoomMessage(message);
+    notifyListeners();
+  }
+
+  List<DrillAssignment> getAssignmentsForSession(
+    String roomId,
+    TrainingSession session,
+  ) {
+    final all = getAssignmentsForRoom(roomId);
+    final results = getDrillResultsForSession(session.id);
+    final resultAssignmentIds =
+        results.map((r) => r.assignmentId).whereType<String>().toSet();
+    final resultDrillIds = results.map((r) => r.drillId).toSet();
+    final coveredLower =
+        session.drillsCovered.map((d) => d.toLowerCase()).toSet();
+
+    final matched = all.where((a) {
+      if (resultAssignmentIds.contains(a.id) ||
+          resultDrillIds.contains(a.drillId)) {
+        return true;
+      }
+      if (a.scheduledDate != null &&
+          a.scheduledDate!.year == session.sessionDate.year &&
+          a.scheduledDate!.month == session.sessionDate.month &&
+          a.scheduledDate!.day == session.sessionDate.day) {
+        return true;
+      }
+      return coveredLower.any((c) =>
+          a.drillName.toLowerCase().contains(c) ||
+          a.drillCategory.toLowerCase() == c);
+    }).toList();
+
+    return matched;
+  }
 
   Future<void> saveFeedback({
     required String roomId,
