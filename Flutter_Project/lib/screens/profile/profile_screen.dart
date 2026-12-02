@@ -1847,6 +1847,57 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
               ],
+              if (auth.isDemoMode) ...[
+                const Divider(height: 1, color: AppColors.border),
+                _menuTile(
+                  icon: Icons.restore_rounded,
+                  title: 'Reset Demo Data',
+                  subtitle:
+                      'Restore factory sample chats, evaluations, and sessions',
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: AppColors.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(color: AppColors.border),
+                        ),
+                        title: const Text(
+                          'Reset Demo Data?',
+                          style: TextStyle(color: AppColors.textPrimary),
+                        ),
+                        content: const Text(
+                          'All local demo messages, drill grades, evaluations, and bookings will be reset to their original sample data.',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.dangerRed,
+                            ),
+                            child: const Text('Reset'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm == true) {
+                      await coaching.resetDemoData();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Demo data restored to defaults.'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
             ],
           ),
         ),

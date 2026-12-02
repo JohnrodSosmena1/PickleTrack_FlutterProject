@@ -25,6 +25,7 @@ class AppConstants {
   static const String tableMatches = 'matches';
   static const String tableOpenPlaySessions = 'open_play_sessions';
   static const String tableCourtBookings = 'court_bookings';
+  static const String tableCourtApplications = 'court_applications';
   static const String tableRoomMessages = 'room_messages';
 }
 

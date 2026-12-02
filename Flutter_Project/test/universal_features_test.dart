@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_application_1/core/constants/app_constants.dart';
 import 'package:flutter_application_1/models/app_user.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_application_1/models/coaching_request.dart';
 import 'package:flutter_application_1/models/coaching_room.dart';
 import 'package:flutter_application_1/models/coaching_session_listing.dart';
 import 'package:flutter_application_1/models/drill_result.dart';
+import 'package:flutter_application_1/models/evaluation.dart' as eval_model;
 import 'package:flutter_application_1/models/match_record.dart';
 import 'package:flutter_application_1/models/open_play_session.dart';
 import 'package:flutter_application_1/providers/auth_provider.dart';
@@ -1226,6 +1228,126 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('See you at Davao Courts at 5 PM!'), findsOneWidget);
+    });
+  });
+
+  group('Local Persistence & Sign-Out Preservation Tests', () {
+    test('Demo edits persist across sign-out, account switch, app restart, and reset', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final db = SupabaseService();
+      await db.restoreLocalState();
+      await db.syncForUser('user_juan');
+
+      final rooms = db.getRoomsForUser('user_juan');
+      expect(rooms, isNotEmpty);
+      final activeRoom = rooms.first;
+
+      await db.sendRoomMessage(
+        RoomMessage(
+          id: 'msg_persist_1',
+          roomId: activeRoom.id,
+          senderId: 'user_juan',
+          senderName: 'Juan Dela Cruz',
+          senderRole: UserRole.player,
+          text: 'Persisted chat before sign out',
+          createdAt: DateTime(2026, 12, 2, 10, 0),
+        ),
+      );
+
+      await db.saveSoloDrillResult(
+        DrillResult(
+          id: 'res_persist_1',
+          roomId: activeRoom.id,
+          sessionId: 'sess_1',
+          playerId: 'user_juan',
+          drillId: 'drill_dink',
+          drillName: 'Cross-Court Dinking',
+          attempts: 20,
+          successfulAttempts: 18,
+          accuracy: 90,
+          status: 'passed',
+          recordedBy: 'coach_mark',
+          isSolo: false,
+          createdAt: DateTime(2026, 12, 2, 10, 5),
+        ),
+      );
+
+      await db.saveEvaluation(
+        eval_model.Evaluation(
+          id: 'eval_persist_1',
+          roomId: activeRoom.id,
+          sessionId: 'sess_1',
+          coachId: 'coach_mark',
+          playerId: 'user_juan',
+          evaluationType: 'progress',
+          evaluationDate: DateTime(2026, 12, 2, 10, 10),
+          skillRatings: const {'Dinking': 9, 'Third-Shot Drop': 9},
+          overallScore: 8.9,
+          assignedLevel: PlayerLevel.intermediate,
+          feedback: 'Persistent feedback text',
+          keyTakeaways: const ['Soft hands at NVZ'],
+        ),
+      );
+
+      // Give unawaited SharedPreferences write a brief moment to complete
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // Sign out as Juan and sign back in as Coach Mark
+      db.resetForSignOut();
+      await db.syncForUser('coach_mark');
+
+      expect(
+        db.getMessagesForRoom(activeRoom.id).any((m) => m.id == 'msg_persist_1'),
+        true,
+      );
+      expect(
+        db.getDrillResultsForRoom(activeRoom.id).any((r) => r.id == 'res_persist_1'),
+        true,
+      );
+      expect(
+        db.getEvaluationsForRoom(activeRoom.id).any((e) => e.id == 'eval_persist_1'),
+        true,
+      );
+
+      // Simulate full app restart with a brand new SupabaseService instance
+      final restartedDb = SupabaseService();
+      await restartedDb.restoreLocalState();
+      await restartedDb.syncForUser('user_juan');
+
+      expect(
+        restartedDb
+            .getMessagesForRoom(activeRoom.id)
+            .any((m) => m.id == 'msg_persist_1'),
+        true,
+      );
+      expect(
+        restartedDb
+            .getDrillResultsForRoom(activeRoom.id)
+            .any((r) => r.id == 'res_persist_1'),
+        true,
+      );
+      expect(
+        restartedDb
+            .getEvaluationsForRoom(activeRoom.id)
+            .any((e) => e.id == 'eval_persist_1'),
+        true,
+      );
+
+      // Reset Demo Data restores clean defaults and wipes saved edits
+      await restartedDb.resetDemoData();
+      expect(
+        restartedDb
+            .getMessagesForRoom(activeRoom.id)
+            .any((m) => m.id == 'msg_persist_1'),
+        false,
+      );
+      expect(
+        restartedDb
+            .getEvaluationsForRoom(activeRoom.id)
+            .any((e) => e.id == 'eval_persist_1'),
+        false,
+      );
     });
   });
 }

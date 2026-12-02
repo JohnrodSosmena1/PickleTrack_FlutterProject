@@ -11,6 +11,7 @@ void main() async {
 
   final authService = AuthService();
   final supabaseService = SupabaseService();
+  await supabaseService.restoreLocalState();
   final storageService = StorageService();
 
   if (SupabaseConfig.isConfigured) {

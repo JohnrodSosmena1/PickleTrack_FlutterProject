@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/config/supabase_config.dart';
 import '../core/constants/app_constants.dart';
@@ -29,11 +31,15 @@ import 'demo_data_seeder.dart';
 /// Backend data service powered by Supabase PostgreSQL + Realtime,
 /// with clean offline/demo isolation when unconfigured or previewing demo accounts.
 class SupabaseService {
+  static const String _localStateKey = 'pickletrack_local_state_v1';
+
   SupabaseClient? _client;
   bool _isDemoSession = true;
+  bool _hasLocalSnapshotLoaded = false;
+  bool _hasLoadedDemoState = false;
   bool _realtimeAttached = false;
   RealtimeChannel? _realtimeChannel;
-  String? _lastSyncedUserId;
+  String? _lastSyncError;
 
   final List<CoachingRoom> _rooms = [];
   final List<Invitation> _invitations = [];
@@ -69,14 +75,14 @@ class SupabaseService {
     _client = client;
     _loadDemoState();
     if (_client != null && SupabaseConfig.isConfigured) {
-      unawaited(syncPublicCatalogs());
+      unawaited(syncPublicCatalogs(mergeOnly: _isDemoSession));
     }
   }
 
   void setClient(SupabaseClient client) {
     _client = client;
     if (SupabaseConfig.isConfigured) {
-      unawaited(syncPublicCatalogs());
+      unawaited(syncPublicCatalogs(mergeOnly: _isDemoSession));
     }
   }
 
@@ -86,9 +92,43 @@ class SupabaseService {
 
   bool get _canWriteToRemote => isConnected && !_isDemoSession;
 
+  String? get lastSyncError => _lastSyncError;
+
+  bool get hasSavedLocalState => _hasLocalSnapshotLoaded;
+
+  void clearSyncError() {
+    _lastSyncError = null;
+    _emitSyncTick();
+  }
+
   void _emitSyncTick() {
     if (!_syncTickStream.isClosed) {
       _syncTickStream.add(null);
+    }
+  }
+
+  void _notifyStateChanged() {
+    _emitSyncTick();
+    if (!isConnected || _isDemoSession) {
+      unawaited(_persistLocalState());
+    }
+  }
+
+  Future<void> _runRemoteWrite(
+    String actionLabel,
+    Future<void> Function() action,
+  ) async {
+    if (!_canWriteToRemote) return;
+    try {
+      await action();
+      if (_lastSyncError != null) {
+        _lastSyncError = null;
+        _emitSyncTick();
+      }
+    } catch (e) {
+      debugPrint('Error $actionLabel in Supabase: $e');
+      _lastSyncError = 'Could not sync $actionLabel with server: $e';
+      _emitSyncTick();
     }
   }
 
@@ -140,7 +180,256 @@ class SupabaseService {
     _openPlaySessions.addAll(DemoDataSeeder.getSeedOpenPlaySessions());
     _courtBookings.addAll(DemoDataSeeder.getSeedCourtBookings());
     _roomMessages.addAll(DemoDataSeeder.getSeedRoomMessages());
+    _hasLoadedDemoState = true;
     _emitStreams();
+  }
+
+  Map<String, dynamic> _encodeLocalState() {
+    return {
+      'rooms': _rooms.map((e) => e.toMap()).toList(),
+      'invitations': _invitations.map((e) => e.toMap()).toList(),
+      'evaluations': _evaluations.map((e) => e.toMap()).toList(),
+      'drills': _drills.map((e) => e.toMap()).toList(),
+      'programs': _programs.map((e) => e.toMap()).toList(),
+      'assignments': _assignments.map((e) => e.toMap()).toList(),
+      'sessions': _sessions.map((e) => e.toMap()).toList(),
+      'drillResults': _drillResults.map((e) => e.toMap()).toList(),
+      'feedback': _feedback.map((e) => e.toMap()).toList(),
+      'activities': _activities.map((e) => e.toMap()).toList(),
+      'coaches': _coaches.map((e) => e.toMap()).toList(),
+      'courts': _courts.map((e) => e.toMap()).toList(),
+      'sessionListings': _sessionListings.map((e) => e.toMap()).toList(),
+      'requests': _requests.map((e) => e.toMap()).toList(),
+      'matches': _matches.map((e) => e.toMap()).toList(),
+      'openPlaySessions': _openPlaySessions.map((e) => e.toMap()).toList(),
+      'courtBookings': _courtBookings.map((e) => e.toMap()).toList(),
+      'courtApplications': _courtApplications.map((e) => e.toMap()).toList(),
+      'roomMessages': _roomMessages.map((e) => e.toMap()).toList(),
+    };
+  }
+
+  List<T> _decodeList<T>(
+    Map<String, dynamic> rawMap,
+    String key,
+    T Function(Map<String, dynamic> item) fromMap,
+    List<T> fallback,
+  ) {
+    if (!rawMap.containsKey(key) || rawMap[key] is! List) {
+      return List<T>.from(fallback);
+    }
+    final items = rawMap[key] as List;
+    return items
+        .whereType<Map>()
+        .map((e) => fromMap(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> _persistLocalState() async {
+    if (isConnected && !_isDemoSession) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_localStateKey, jsonEncode(_encodeLocalState()));
+      _hasLocalSnapshotLoaded = true;
+    } catch (e) {
+      debugPrint('Local persistence skipped: $e');
+    }
+  }
+
+  /// Restores persisted demo/offline state from SharedPreferences, if present.
+  Future<void> restoreLocalState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_localStateKey);
+      if (raw == null || raw.isEmpty) {
+        if (!_hasLoadedDemoState) {
+          _loadDemoState();
+        }
+        return;
+      }
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        if (!_hasLoadedDemoState) _loadDemoState();
+        return;
+      }
+
+      final map = Map<String, dynamic>.from(decoded);
+      _isDemoSession = true;
+      _clearAllLists();
+      _drills.addAll(
+        _decodeList(
+          map,
+          'drills',
+          (m) => Drill.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedDrills(),
+        ),
+      );
+      _rooms.addAll(
+        _decodeList(
+          map,
+          'rooms',
+          (m) => CoachingRoom.fromMap(m, m['id']?.toString() ?? ''),
+          [DemoDataSeeder.getSeedRoom(), DemoDataSeeder.getPastSeedRoom()],
+        ),
+      );
+      _invitations.addAll(
+        _decodeList(
+          map,
+          'invitations',
+          (m) => Invitation.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedInvitations(),
+        ),
+      );
+      _evaluations.addAll(
+        _decodeList(
+          map,
+          'evaluations',
+          (m) => Evaluation.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedEvaluations(),
+        ),
+      );
+      _programs.addAll(
+        _decodeList(
+          map,
+          'programs',
+          (m) => TrainingProgram.fromMap(m, m['id']?.toString() ?? ''),
+          [DemoDataSeeder.getSeedProgram()],
+        ),
+      );
+      _assignments.addAll(
+        _decodeList(
+          map,
+          'assignments',
+          (m) => DrillAssignment.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedAssignments(),
+        ),
+      );
+      _sessions.addAll(
+        _decodeList(
+          map,
+          'sessions',
+          (m) => TrainingSession.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedSessions(),
+        ),
+      );
+      _drillResults.addAll(
+        _decodeList(
+          map,
+          'drillResults',
+          (m) => DrillResult.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedDrillResults(),
+        ),
+      );
+      _feedback.addAll(
+        _decodeList(
+          map,
+          'feedback',
+          (m) => CoachFeedback.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedFeedback(),
+        ),
+      );
+      _activities.addAll(
+        _decodeList(
+          map,
+          'activities',
+          (m) => ActivityItem.fromMap(m, m['id']?.toString() ?? ''),
+          DemoDataSeeder.getSeedActivities(),
+        ),
+      );
+      _coaches.addAll(
+        _decodeList(
+          map,
+          'coaches',
+          (m) => CoachProfile.fromMap(m),
+          DemoDataSeeder.getSeedCoaches(),
+        ),
+      );
+      _courts.addAll(
+        _decodeList(
+          map,
+          'courts',
+          (m) => Court.fromMap(m),
+          DemoDataSeeder.getSeedCourts(),
+        ),
+      );
+      _sessionListings.addAll(
+        _decodeList(
+          map,
+          'sessionListings',
+          (m) => CoachingSessionListing.fromMap(m),
+          DemoDataSeeder.getSeedSessionListings(),
+        ),
+      );
+      _requests.addAll(
+        _decodeList(
+          map,
+          'requests',
+          (m) => CoachingRequest.fromMap(m),
+          DemoDataSeeder.getSeedCoachingRequests(),
+        ),
+      );
+      _matches.addAll(
+        _decodeList(
+          map,
+          'matches',
+          (m) => MatchRecord.fromMap(m),
+          DemoDataSeeder.getSeedMatches(),
+        ),
+      );
+      _openPlaySessions.addAll(
+        _decodeList(
+          map,
+          'openPlaySessions',
+          (m) => OpenPlaySession.fromMap(m),
+          DemoDataSeeder.getSeedOpenPlaySessions(),
+        ),
+      );
+      _courtBookings.addAll(
+        _decodeList(
+          map,
+          'courtBookings',
+          (m) => CourtBooking.fromMap(m),
+          DemoDataSeeder.getSeedCourtBookings(),
+        ),
+      );
+      _courtApplications.addAll(
+        _decodeList(
+          map,
+          'courtApplications',
+          (m) => CourtApplication.fromMap(m),
+          const [],
+        ),
+      );
+      _roomMessages.addAll(
+        _decodeList(
+          map,
+          'roomMessages',
+          (m) => RoomMessage.fromMap(m),
+          DemoDataSeeder.getSeedRoomMessages(),
+        ),
+      );
+
+      _hasLocalSnapshotLoaded = true;
+      _hasLoadedDemoState = true;
+      _emitStreams();
+    } catch (e) {
+      debugPrint('Error restoring local state: $e');
+      if (!_hasLoadedDemoState) {
+        _loadDemoState();
+      }
+    }
+  }
+
+  /// Clears saved demo/offline transactions and restores factory seed defaults.
+  Future<void> resetDemoData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_localStateKey);
+    } catch (e) {
+      debugPrint('Error resetting demo data in SharedPreferences: $e');
+    }
+    _hasLocalSnapshotLoaded = false;
+    _loadDemoState();
   }
 
   void _emitStreams() {
@@ -163,42 +452,75 @@ class SupabaseService {
     _emitSyncTick();
   }
 
-  /// Clears session-specific state on logout.
+  /// Clears session-specific state on logout without wiping persisted demo edits.
   void resetForSignOut() {
-    _lastSyncedUserId = null;
-    if (!isConnected) {
-      _loadDemoState();
+    if (!isConnected || _isDemoSession) {
+      // Preserve demo/offline edits across sign-out and role switches.
+      _isDemoSession = true;
+      unawaited(_persistLocalState());
       return;
     }
     _isDemoSession = true;
+    _hasLoadedDemoState = false;
     _clearPrivateLists();
     _emitStreams();
+    unawaited(restoreLocalState());
+  }
+
+  void _mergeMissing<T>(
+    List<T> target,
+    Iterable<T> incoming,
+    String Function(T item) idOf,
+  ) {
+    final existing = target.map(idOf).toSet();
+    for (final item in incoming) {
+      if (!existing.contains(idOf(item))) {
+        target.add(item);
+      }
+    }
   }
 
   /// Syncs public Explore catalogs & drills library from Supabase when available.
-  Future<void> syncPublicCatalogs() async {
+  Future<void> syncPublicCatalogs({bool mergeOnly = false}) async {
     if (!isConnected) return;
     try {
       final coachesData =
           await _client!.from(AppConstants.tableCoachProfiles).select();
       if (coachesData.isNotEmpty) {
-        _coaches
-          ..clear()
-          ..addAll(coachesData.map((r) => CoachProfile.fromMap(r)));
+        final parsed = coachesData.map((r) => CoachProfile.fromMap(r)).toList();
+        if (mergeOnly) {
+          _mergeMissing(_coaches, parsed, (c) => c.userId);
+        } else {
+          _coaches
+            ..clear()
+            ..addAll(parsed);
+        }
       }
 
       final courtsData = await _client!.from(AppConstants.tableCourts).select();
       if (courtsData.isNotEmpty) {
-        _courts
-          ..clear()
-          ..addAll(courtsData.map((r) => Court.fromMap(r)));
+        final parsed = courtsData.map((r) => Court.fromMap(r)).toList();
+        if (mergeOnly) {
+          _mergeMissing(_courts, parsed, (c) => c.id);
+        } else {
+          _courts
+            ..clear()
+            ..addAll(parsed);
+        }
       }
 
       final drillsData = await _client!.from(AppConstants.tableDrills).select();
       if (drillsData.isNotEmpty) {
-        _drills
-          ..clear()
-          ..addAll(drillsData.map((r) => Drill.fromMap(r, r['id']?.toString() ?? '')));
+        final parsed = drillsData
+            .map((r) => Drill.fromMap(r, r['id']?.toString() ?? ''))
+            .toList();
+        if (mergeOnly) {
+          _mergeMissing(_drills, parsed, (d) => d.id);
+        } else {
+          _drills
+            ..clear()
+            ..addAll(parsed);
+        }
       } else if (_drills.isEmpty) {
         _drills.addAll(DemoDataSeeder.getSeedDrills());
       }
@@ -207,9 +529,16 @@ class SupabaseService {
           .from(AppConstants.tableCoachingSessionListings)
           .select();
       if (listingsData.isNotEmpty) {
-        _sessionListings
-          ..clear()
-          ..addAll(listingsData.map((r) => CoachingSessionListing.fromMap(r)));
+        final parsed = listingsData
+            .map((r) => CoachingSessionListing.fromMap(r))
+            .toList();
+        if (mergeOnly) {
+          _mergeMissing(_sessionListings, parsed, (s) => s.id);
+        } else {
+          _sessionListings
+            ..clear()
+            ..addAll(parsed);
+        }
       }
 
       try {
@@ -218,9 +547,15 @@ class SupabaseService {
             .select()
             .order('date_time');
         if (openPlayData.isNotEmpty) {
-          _openPlaySessions
-            ..clear()
-            ..addAll(openPlayData.map((r) => OpenPlaySession.fromMap(r)));
+          final parsed =
+              openPlayData.map((r) => OpenPlaySession.fromMap(r)).toList();
+          if (mergeOnly) {
+            _mergeMissing(_openPlaySessions, parsed, (s) => s.id);
+          } else {
+            _openPlaySessions
+              ..clear()
+              ..addAll(parsed);
+          }
         }
       } catch (e) {
         debugPrint('Open play table sync skipped (may not exist yet): $e');
@@ -238,19 +573,19 @@ class SupabaseService {
 
     final isDemo = AuthService.isDemoUserId(userId);
     if (!isConnected || isDemo) {
-      if (_lastSyncedUserId != userId || !_isDemoSession) {
-        _loadDemoState();
-      }
       _isDemoSession = true;
-      _lastSyncedUserId = userId;
+      if (!_hasLoadedDemoState) {
+        await restoreLocalState();
+      }
       if (isConnected) {
-        await syncPublicCatalogs();
+        await syncPublicCatalogs(mergeOnly: true);
       }
       return;
     }
 
     _isDemoSession = false;
-    _lastSyncedUserId = userId;
+    _hasLoadedDemoState = false;
+    _lastSyncError = null;
     _clearPrivateLists();
 
     await syncPublicCatalogs();
@@ -401,10 +736,24 @@ class SupabaseService {
         debugPrint('Room messages sync skipped (may not exist yet): $e');
       }
 
+      try {
+        final appData = await _client!
+            .from(AppConstants.tableCourtApplications)
+            .select()
+            .eq('coach_id', userId)
+            .order('applied_at', ascending: false);
+        _courtApplications.addAll(
+          appData.map((r) => CourtApplication.fromMap(r)),
+        );
+      } catch (e) {
+        debugPrint('Court applications sync skipped (may not exist yet): $e');
+      }
+
       _setupRealtimeSubscriptions();
       _emitStreams();
     } catch (e) {
       debugPrint('Supabase user data sync warning: $e');
+      _lastSyncError = 'Partial sync warning: $e';
       _emitStreams();
     }
   }
@@ -419,127 +768,193 @@ class SupabaseService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: AppConstants.tableCoachingRequests,
-          callback: _handleRequestChange,
+          callback: (payload) => _applyRealtimeChange<CoachingRequest>(
+            payload,
+            list: _requests,
+            fromMap: CoachingRequest.fromMap,
+            getId: (r) => r.id,
+            onChanged: () {
+              if (!_requestsStream.isClosed) {
+                _requestsStream.add(List.unmodifiable(_requests));
+              }
+            },
+          ),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: AppConstants.tableCoachingRooms,
-          callback: _handleRoomChange,
+          callback: (payload) => _applyRealtimeChange<CoachingRoom>(
+            payload,
+            list: _rooms,
+            fromMap: (m) => CoachingRoom.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (r) => r.id,
+            onChanged: () {
+              if (!_roomsStream.isClosed) {
+                _roomsStream.add(List.unmodifiable(_rooms));
+              }
+            },
+          ),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: AppConstants.tableOpenPlaySessions,
-          callback: _handleOpenPlayChange,
+          callback: (payload) => _applyRealtimeChange<OpenPlaySession>(
+            payload,
+            list: _openPlaySessions,
+            fromMap: OpenPlaySession.fromMap,
+            getId: (s) => s.id,
+            skipInDemo: false,
+          ),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: AppConstants.tableCourtBookings,
-          callback: _handleCourtBookingChange,
+          callback: (payload) => _applyRealtimeChange<CourtBooking>(
+            payload,
+            list: _courtBookings,
+            fromMap: CourtBooking.fromMap,
+            getId: (b) => b.id,
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableCourtApplications,
+          callback: (payload) => _applyRealtimeChange<CourtApplication>(
+            payload,
+            list: _courtApplications,
+            fromMap: CourtApplication.fromMap,
+            getId: (a) => a.id,
+          ),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: AppConstants.tableRoomMessages,
-          callback: _handleRoomMessageChange,
+          callback: (payload) => _applyRealtimeChange<RoomMessage>(
+            payload,
+            list: _roomMessages,
+            fromMap: RoomMessage.fromMap,
+            getId: (m) => m.id,
+            insertAtStart: false,
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableEvaluations,
+          callback: (payload) => _applyRealtimeChange<Evaluation>(
+            payload,
+            list: _evaluations,
+            fromMap: (m) => Evaluation.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (e) => e.id,
+            onChanged: () {
+              if (!_evaluationsStream.isClosed) {
+                _evaluationsStream.add(List.unmodifiable(_evaluations));
+              }
+            },
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableTrainingPrograms,
+          callback: (payload) => _applyRealtimeChange<TrainingProgram>(
+            payload,
+            list: _programs,
+            fromMap: (m) =>
+                TrainingProgram.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (p) => p.id,
+            insertAtStart: false,
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableDrillAssignments,
+          callback: (payload) => _applyRealtimeChange<DrillAssignment>(
+            payload,
+            list: _assignments,
+            fromMap: (m) =>
+                DrillAssignment.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (a) => a.id,
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableTrainingSessions,
+          callback: (payload) => _applyRealtimeChange<TrainingSession>(
+            payload,
+            list: _sessions,
+            fromMap: (m) =>
+                TrainingSession.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (s) => s.id,
+            onChanged: () {
+              if (!_sessionsStream.isClosed) {
+                _sessionsStream.add(List.unmodifiable(_sessions));
+              }
+            },
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableDrillResults,
+          callback: (payload) => _applyRealtimeChange<DrillResult>(
+            payload,
+            list: _drillResults,
+            fromMap: (m) => DrillResult.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (r) => r.id,
+          ),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: AppConstants.tableCoachFeedback,
+          callback: (payload) => _applyRealtimeChange<CoachFeedback>(
+            payload,
+            list: _feedback,
+            fromMap: (m) =>
+                CoachFeedback.fromMap(m, m['id']?.toString() ?? ''),
+            getId: (f) => f.id,
+          ),
         )
         .subscribe();
   }
 
-  void _handleRoomMessageChange(PostgresChangePayload payload) {
-    if (_isDemoSession) return;
+  void _applyRealtimeChange<T>(
+    PostgresChangePayload payload, {
+    required List<T> list,
+    required T Function(Map<String, dynamic> map) fromMap,
+    required String Function(T item) getId,
+    bool insertAtStart = true,
+    bool skipInDemo = true,
+    VoidCallback? onChanged,
+  }) {
+    if (skipInDemo && _isDemoSession) return;
     if (payload.eventType == PostgresChangeEvent.insert ||
         payload.eventType == PostgresChangeEvent.update) {
-      final msg = RoomMessage.fromMap(payload.newRecord);
-      final idx = _roomMessages.indexWhere((m) => m.id == msg.id);
+      final item = fromMap(payload.newRecord);
+      final id = getId(item);
+      final idx = list.indexWhere((e) => getId(e) == id);
       if (idx != -1) {
-        _roomMessages[idx] = msg;
+        list[idx] = item;
+      } else if (insertAtStart) {
+        list.insert(0, item);
       } else {
-        _roomMessages.add(msg);
+        list.add(item);
       }
+      onChanged?.call();
       _emitSyncTick();
     } else if (payload.eventType == PostgresChangeEvent.delete) {
       final oldId = payload.oldRecord['id']?.toString();
       if (oldId != null) {
-        _roomMessages.removeWhere((m) => m.id == oldId);
-        _emitSyncTick();
-      }
-    }
-  }
-
-  void _handleRequestChange(PostgresChangePayload payload) {
-    if (_isDemoSession) return;
-    if (payload.eventType == PostgresChangeEvent.insert ||
-        payload.eventType == PostgresChangeEvent.update) {
-      final newReq = CoachingRequest.fromMap(payload.newRecord);
-      final idx = _requests.indexWhere((r) => r.id == newReq.id);
-      if (idx != -1) {
-        _requests[idx] = newReq;
-      } else {
-        _requests.insert(0, newReq);
-      }
-      _requestsStream.add(List.unmodifiable(_requests));
-      _emitSyncTick();
-    }
-  }
-
-  void _handleRoomChange(PostgresChangePayload payload) {
-    if (_isDemoSession) return;
-    if (payload.eventType == PostgresChangeEvent.insert ||
-        payload.eventType == PostgresChangeEvent.update) {
-      final newRoom = CoachingRoom.fromMap(
-        payload.newRecord,
-        payload.newRecord['id']?.toString() ?? '',
-      );
-      final idx = _rooms.indexWhere((r) => r.id == newRoom.id);
-      if (idx != -1) {
-        _rooms[idx] = newRoom;
-      } else {
-        _rooms.insert(0, newRoom);
-      }
-      _roomsStream.add(List.unmodifiable(_rooms));
-      _emitSyncTick();
-    }
-  }
-
-  void _handleOpenPlayChange(PostgresChangePayload payload) {
-    if (payload.eventType == PostgresChangeEvent.insert ||
-        payload.eventType == PostgresChangeEvent.update) {
-      final updated = OpenPlaySession.fromMap(payload.newRecord);
-      final idx = _openPlaySessions.indexWhere((s) => s.id == updated.id);
-      if (idx != -1) {
-        _openPlaySessions[idx] = updated;
-      } else {
-        _openPlaySessions.insert(0, updated);
-      }
-      _emitSyncTick();
-    } else if (payload.eventType == PostgresChangeEvent.delete) {
-      final oldId = payload.oldRecord['id']?.toString();
-      if (oldId != null) {
-        _openPlaySessions.removeWhere((s) => s.id == oldId);
-        _emitSyncTick();
-      }
-    }
-  }
-
-  void _handleCourtBookingChange(PostgresChangePayload payload) {
-    if (_isDemoSession) return;
-    if (payload.eventType == PostgresChangeEvent.insert ||
-        payload.eventType == PostgresChangeEvent.update) {
-      final updated = CourtBooking.fromMap(payload.newRecord);
-      final idx = _courtBookings.indexWhere((b) => b.id == updated.id);
-      if (idx != -1) {
-        _courtBookings[idx] = updated;
-      } else {
-        _courtBookings.insert(0, updated);
-      }
-      _emitSyncTick();
-    } else if (payload.eventType == PostgresChangeEvent.delete) {
-      final oldId = payload.oldRecord['id']?.toString();
-      if (oldId != null) {
-        _courtBookings.removeWhere((b) => b.id == oldId);
+        list.removeWhere((e) => getId(e) == oldId);
+        onChanged?.call();
         _emitSyncTick();
       }
     }
@@ -597,17 +1012,12 @@ class SupabaseService {
       _rooms.insert(0, room);
     }
     _roomsStream.add(List.unmodifiable(_rooms));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachingRooms)
-            .upsert(room.toMap());
-      } catch (e) {
-        debugPrint('Error saving room to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'coaching room',
+      () => _client!.from(AppConstants.tableCoachingRooms).upsert(room.toMap()),
+    );
   }
 
   Future<void> completeCoachingRoom(String roomId, String notes) async {
@@ -621,17 +1031,14 @@ class SupabaseService {
     );
     _rooms[idx] = updated;
     _roomsStream.add(List.unmodifiable(_rooms));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachingRooms)
-            .upsert(updated.toMap());
-      } catch (e) {
-        debugPrint('Error completing room in Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'room completion',
+      () => _client!
+          .from(AppConstants.tableCoachingRooms)
+          .upsert(updated.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -681,17 +1088,14 @@ class SupabaseService {
   Future<void> sendInvitation(Invitation invitation) async {
     _invitations.insert(0, invitation);
     _invitationsStream.add(List.unmodifiable(_invitations));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableInvitations)
-            .upsert(invitation.toMap());
-      } catch (e) {
-        debugPrint('Error saving invitation to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'invitation',
+      () => _client!
+          .from(AppConstants.tableInvitations)
+          .upsert(invitation.toMap()),
+    );
   }
 
   Future<void> respondToInvitation(
@@ -714,16 +1118,12 @@ class SupabaseService {
     );
     _invitations[idx] = updated;
     _invitationsStream.add(List.unmodifiable(_invitations));
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableInvitations)
-            .upsert(updated.toMap());
-      } catch (e) {
-        debugPrint('Error updating invitation in Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'invitation response',
+      () => _client!.from(AppConstants.tableInvitations).upsert(updated.toMap()),
+    );
 
     if (status == InvitationStatus.accepted) {
       final newRoomId = 'room_${DateTime.now().millisecondsSinceEpoch}';
@@ -773,7 +1173,7 @@ class SupabaseService {
         ),
       );
     }
-    _emitSyncTick();
+    _notifyStateChanged();
   }
 
   // ===========================================================================
@@ -797,38 +1197,39 @@ class SupabaseService {
   }
 
   Future<void> saveEvaluation(Evaluation eval) async {
-    _evaluations.insert(0, eval);
+    final existingIdx = _evaluations.indexWhere((e) => e.id == eval.id);
+    if (existingIdx != -1) {
+      _evaluations[existingIdx] = eval;
+    } else {
+      _evaluations.insert(0, eval);
+    }
 
     final roomIdx = _rooms.indexWhere((r) => r.id == eval.roomId);
+    CoachingRoom? updatedRoom;
     if (roomIdx != -1) {
-      final updatedRoom = _rooms[roomIdx].copyWith(
+      updatedRoom = _rooms[roomIdx].copyWith(
         latestEvaluationScore: eval.overallScore,
       );
       _rooms[roomIdx] = updatedRoom;
       _roomsStream.add(List.unmodifiable(_rooms));
-      if (_canWriteToRemote) {
-        try {
-          await _client!
-              .from(AppConstants.tableCoachingRooms)
-              .upsert(updatedRoom.toMap());
-        } catch (e) {
-          debugPrint('Error updating room score in Supabase: $e');
-        }
-      }
     }
 
     _evaluationsStream.add(List.unmodifiable(_evaluations));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableEvaluations)
-            .upsert(eval.toMap());
-      } catch (e) {
-        debugPrint('Error saving evaluation to Supabase: $e');
-      }
+    if (updatedRoom != null) {
+      await _runRemoteWrite(
+        'room score',
+        () => _client!
+            .from(AppConstants.tableCoachingRooms)
+            .upsert(updatedRoom!.toMap()),
+      );
     }
+
+    await _runRemoteWrite(
+      'evaluation',
+      () => _client!.from(AppConstants.tableEvaluations).upsert(eval.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -877,15 +1278,12 @@ class SupabaseService {
     } else {
       _drills.insert(0, drill);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!.from(AppConstants.tableDrills).upsert(drill.toMap());
-      } catch (e) {
-        debugPrint('Error saving drill to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'drill',
+      () => _client!.from(AppConstants.tableDrills).upsert(drill.toMap()),
+    );
   }
 
   // ===========================================================================
@@ -907,17 +1305,14 @@ class SupabaseService {
     } else {
       _programs.add(program);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableTrainingPrograms)
-            .upsert(program.toMap());
-      } catch (e) {
-        debugPrint('Error saving program to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'training program',
+      () => _client!
+          .from(AppConstants.tableTrainingPrograms)
+          .upsert(program.toMap()),
+    );
   }
 
   List<DrillAssignment> getAssignmentsForRoom(String roomId) {
@@ -931,17 +1326,14 @@ class SupabaseService {
     } else {
       _assignments.insert(0, assignment);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableDrillAssignments)
-            .upsert(assignment.toMap());
-      } catch (e) {
-        debugPrint('Error saving assignment to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'drill assignment',
+      () => _client!
+          .from(AppConstants.tableDrillAssignments)
+          .upsert(assignment.toMap()),
+    );
   }
 
   // ===========================================================================
@@ -1012,63 +1404,53 @@ class SupabaseService {
     List<DrillResult> results,
   ) async {
     final idx = _sessions.indexWhere((s) => s.id == session.id);
+    CoachingRoom? updatedRoom;
     if (idx != -1) {
       _sessions[idx] = session;
     } else {
       _sessions.insert(0, session);
       final roomIdx = _rooms.indexWhere((r) => r.id == session.roomId);
       if (roomIdx != -1) {
-        final updatedRoom = _rooms[roomIdx].copyWith(
+        updatedRoom = _rooms[roomIdx].copyWith(
           totalSessions: _rooms[roomIdx].totalSessions + 1,
         );
         _rooms[roomIdx] = updatedRoom;
         _roomsStream.add(List.unmodifiable(_rooms));
-        if (_canWriteToRemote) {
-          try {
-            await _client!
-                .from(AppConstants.tableCoachingRooms)
-                .upsert(updatedRoom.toMap());
-          } catch (e) {
-            debugPrint('Error updating room session count in Supabase: $e');
-          }
-        }
       }
     }
 
     _drillResults.insertAll(0, results);
     _sessionsStream.add(List.unmodifiable(_sessions));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableTrainingSessions)
-            .upsert(session.toMap());
-        for (final res in results) {
-          await _client!
-              .from(AppConstants.tableDrillResults)
-              .upsert(res.toMap());
-        }
-      } catch (e) {
-        debugPrint('Error saving training session to Supabase: $e');
-      }
+    if (updatedRoom != null) {
+      await _runRemoteWrite(
+        'room session count',
+        () => _client!
+            .from(AppConstants.tableCoachingRooms)
+            .upsert(updatedRoom!.toMap()),
+      );
     }
+
+    await _runRemoteWrite('training session', () async {
+      await _client!
+          .from(AppConstants.tableTrainingSessions)
+          .upsert(session.toMap());
+      for (final res in results) {
+        await _client!.from(AppConstants.tableDrillResults).upsert(res.toMap());
+      }
+    });
   }
 
   /// Saves an independent solo drill practice log for any user (even without a coach).
   Future<void> saveSoloDrillResult(DrillResult result) async {
     _drillResults.insert(0, result);
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableDrillResults)
-            .upsert(result.toMap());
-      } catch (e) {
-        debugPrint('Error saving solo drill result to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'solo drill result',
+      () => _client!.from(AppConstants.tableDrillResults).upsert(result.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -1117,17 +1499,14 @@ class SupabaseService {
 
   Future<void> saveFeedback(CoachFeedback feedback) async {
     _feedback.insert(0, feedback);
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachFeedback)
-            .upsert(feedback.toMap());
-      } catch (e) {
-        debugPrint('Error saving feedback to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'coaching feedback',
+      () => _client!
+          .from(AppConstants.tableCoachFeedback)
+          .upsert(feedback.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -1154,17 +1533,14 @@ class SupabaseService {
 
   Future<void> sendRoomMessage(RoomMessage message) async {
     _roomMessages.add(message);
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableRoomMessages)
-            .upsert(message.toMap());
-      } catch (e) {
-        debugPrint('Error saving room message to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'room message',
+      () => _client!
+          .from(AppConstants.tableRoomMessages)
+          .upsert(message.toMap()),
+    );
   }
 
   // ===========================================================================
@@ -1197,17 +1573,14 @@ class SupabaseService {
   Future<void> addActivity(ActivityItem activity) async {
     _activities.insert(0, activity);
     _activitiesStream.add(List.unmodifiable(_activities));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableActivityItems)
-            .upsert(activity.toMap());
-      } catch (e) {
-        debugPrint('Error saving activity item to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'activity item',
+      () => _client!
+          .from(AppConstants.tableActivityItems)
+          .upsert(activity.toMap()),
+    );
   }
 
   // ===========================================================================
@@ -1237,17 +1610,14 @@ class SupabaseService {
     } else {
       _coaches.add(profile);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachProfiles)
-            .upsert(profile.toMap());
-      } catch (e) {
-        debugPrint('Error saving coach profile to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'coach profile',
+      () => _client!
+          .from(AppConstants.tableCoachProfiles)
+          .upsert(profile.toMap()),
+    );
   }
 
   List<Court> getCourts({String? city}) {
@@ -1264,15 +1634,12 @@ class SupabaseService {
     } else {
       _courts.add(court);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!.from(AppConstants.tableCourts).upsert(court.toMap());
-      } catch (e) {
-        debugPrint('Error saving court to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'court',
+      () => _client!.from(AppConstants.tableCourts).upsert(court.toMap()),
+    );
   }
 
   List<CoachingSessionListing> getSessionListings({
@@ -1302,17 +1669,14 @@ class SupabaseService {
     } else {
       _sessionListings.insert(0, listing);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachingSessionListings)
-            .upsert(listing.toMap());
-      } catch (e) {
-        debugPrint('Error saving session listing to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'clinic session listing',
+      () => _client!
+          .from(AppConstants.tableCoachingSessionListings)
+          .upsert(listing.toMap()),
+    );
   }
 
   Future<void> addSessionListing(CoachingSessionListing session) async {
@@ -1344,17 +1708,14 @@ class SupabaseService {
     } else {
       _openPlaySessions.insert(0, session);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableOpenPlaySessions)
-            .upsert(session.toMap());
-      } catch (e) {
-        debugPrint('Error saving open play session to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'open play session',
+      () => _client!
+          .from(AppConstants.tableOpenPlaySessions)
+          .upsert(session.toMap()),
+    );
   }
 
   Future<void> toggleJoinOpenPlay(
@@ -1387,17 +1748,14 @@ class SupabaseService {
       participantNames: updatedNames,
     );
     _openPlaySessions[idx] = updated;
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableOpenPlaySessions)
-            .upsert(updated.toMap());
-      } catch (e) {
-        debugPrint('Error updating open play RSVP in Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'open play RSVP',
+      () => _client!
+          .from(AppConstants.tableOpenPlaySessions)
+          .upsert(updated.toMap()),
+    );
 
     if (!alreadyJoined) {
       await addActivity(
@@ -1457,17 +1815,14 @@ class SupabaseService {
   Future<void> createCoachingRequest(CoachingRequest request) async {
     _requests.insert(0, request);
     _requestsStream.add(List.unmodifiable(_requests));
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachingRequests)
-            .upsert(request.toMap());
-      } catch (e) {
-        debugPrint('Error saving coaching request to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'coaching request',
+      () => _client!
+          .from(AppConstants.tableCoachingRequests)
+          .upsert(request.toMap()),
+    );
   }
 
   Future<void> respondToCoachingRequest(
@@ -1484,16 +1839,14 @@ class SupabaseService {
     );
     _requests[idx] = updated;
     _requestsStream.add(List.unmodifiable(_requests));
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCoachingRequests)
-            .upsert(updated.toMap());
-      } catch (e) {
-        debugPrint('Error updating coaching request in Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'coaching request response',
+      () => _client!
+          .from(AppConstants.tableCoachingRequests)
+          .upsert(updated.toMap()),
+    );
 
     if (status == CoachingRequestStatus.accepted) {
       if (req.requestType == CoachingRequestType.session) {
@@ -1552,7 +1905,7 @@ class SupabaseService {
       );
     }
 
-    _emitSyncTick();
+    _notifyStateChanged();
   }
 
   // ===========================================================================
@@ -1572,15 +1925,12 @@ class SupabaseService {
     } else {
       _matches.insert(0, match);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!.from(AppConstants.tableMatches).upsert(match.toMap());
-      } catch (e) {
-        debugPrint('Error saving match record to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'match record',
+      () => _client!.from(AppConstants.tableMatches).upsert(match.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -1597,18 +1947,12 @@ class SupabaseService {
 
   Future<void> deleteMatch(String matchId) async {
     _matches.removeWhere((m) => m.id == matchId);
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableMatches)
-            .delete()
-            .eq('id', matchId);
-      } catch (e) {
-        debugPrint('Error deleting match from Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'match deletion',
+      () => _client!.from(AppConstants.tableMatches).delete().eq('id', matchId),
+    );
   }
 
   double estimateRatingForUser(
@@ -1666,17 +2010,14 @@ class SupabaseService {
     } else {
       _courtBookings.add(booking);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCourtBookings)
-            .upsert(booking.toMap());
-      } catch (e) {
-        debugPrint('Error saving court booking to Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'court booking',
+      () => _client!
+          .from(AppConstants.tableCourtBookings)
+          .upsert(booking.toMap()),
+    );
   }
 
   Future<void> cancelCourtBooking(String bookingId) async {
@@ -1684,17 +2025,14 @@ class SupabaseService {
     if (idx == -1) return;
     final cancelled = _courtBookings[idx].copyWith(status: 'cancelled');
     _courtBookings[idx] = cancelled;
-    _emitSyncTick();
+    _notifyStateChanged();
 
-    if (_canWriteToRemote) {
-      try {
-        await _client!
-            .from(AppConstants.tableCourtBookings)
-            .upsert(cancelled.toMap());
-      } catch (e) {
-        debugPrint('Error cancelling court booking in Supabase: $e');
-      }
-    }
+    await _runRemoteWrite(
+      'court booking cancellation',
+      () => _client!
+          .from(AppConstants.tableCourtBookings)
+          .upsert(cancelled.toMap()),
+    );
   }
 
   // ===========================================================================
@@ -1718,7 +2056,14 @@ class SupabaseService {
     } else {
       _courtApplications.insert(0, application);
     }
-    _emitSyncTick();
+    _notifyStateChanged();
+
+    await _runRemoteWrite(
+      'court application',
+      () => _client!
+          .from(AppConstants.tableCourtApplications)
+          .upsert(application.toMap()),
+    );
 
     await addActivity(
       ActivityItem(
@@ -1738,9 +2083,16 @@ class SupabaseService {
   Future<void> withdrawCourtApplication(String applicationId) async {
     final idx = _courtApplications.indexWhere((a) => a.id == applicationId);
     if (idx != -1) {
-      _courtApplications[idx] =
-          _courtApplications[idx].copyWith(status: 'withdrawn');
-      _emitSyncTick();
+      final updated = _courtApplications[idx].copyWith(status: 'withdrawn');
+      _courtApplications[idx] = updated;
+      _notifyStateChanged();
+
+      await _runRemoteWrite(
+        'court application withdrawal',
+        () => _client!
+            .from(AppConstants.tableCourtApplications)
+            .upsert(updated.toMap()),
+      );
     }
   }
 

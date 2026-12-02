@@ -65,6 +65,18 @@ class CoachingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? get lastSyncError => _databaseService.lastSyncError;
+
+  void clearSyncError() {
+    _databaseService.clearSyncError();
+    notifyListeners();
+  }
+
+  Future<void> resetDemoData() async {
+    await _databaseService.resetDemoData();
+    notifyListeners();
+  }
+
   // Filter states for drills
   String _selectedCategory = 'All';
   DrillDifficulty? _selectedDifficulty;
